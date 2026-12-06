@@ -1,0 +1,59 @@
+{
+  "about": "POCKET, phase 8.1: a simpler display: the step grid is the focus, the transport shows as a legend (T2 PLAY, T3 STOP, SHIFT+T2 ARM TAPE; once armed, NOW HOLD REC AND PRESS PLAY), values appear only when they matter; no change to the controls, the sound or the saved format. Phase 8.0: an on-device HELP sheet (hold the HELP key on any page: context pages for the grid, the groove page, STEP FX and EDIT; knob turns move its pages; it changes nothing), a tidier display and production cleanup of the diagnostic log; no change to the controls, the sound or the saved format. Phase 7.4: pattern editing tools on an EDIT page (white click): COPY, PASTE, CLEAR and a single UNDO over a bar (the eight lanes of one stored bar), a lane (all four stored bars) or the pattern, with a confirmation before anything destructive; whole steps are copied (on, velocity, microtiming, probability) and nothing else; the clipboard and the undo live in memory and are dropped with the tape; edits are saved with the tape like any other. Phase 7.1: a probability for every step (0 to 100 % in 5 % steps, 100 % by default) on the STEP FX page (Shift + orange click: dark blue lane, tan step, white probability, orange unused); a step that is drawn out stays programmed and its decision depends only on the tape's seed, the pass, the lane, the bar and the step, so it repeats after a restart and varies from pass to pass; saved with each tape (an earlier build skips a pattern that uses it). Phases 6.1-6.2: humanization on the groove page: white sets the timing variation (up to +-6 pulses at 100 %), orange the velocity variation (up to +-15 % at 100 %), and an orange click chooses FIXED (the same variation every loop, from a seed kept with the tape) or LIVE (a new variation every pattern cycle, built ahead and swapped in at the loop's end); 0 % is exactly phase 6.0; saved with each tape. Phase 6.0: a groove layer (STRAIGHT, BASEMENT, DETROIT, QUEENS, DUSTY, DRUNK, LIVE) that moves each hit's time and velocity by its lane's role and its step's place in the bar, scaled by an intensity of 0 to 100 %, without changing the pattern; Shift + white click opens its page (dark blue: preset, tan: intensity); saved with each tape. Phase 5.2: a plain tan click toggles the selected step of the selected lane in the edited bar (silently, as its step key does). Phase 5.1: a pattern for every tape. Each tape holds a short id (level 7 keeps, member pocket_bank); its pattern (all 512 steps, keys, swing, offset, mute, solo, length, selected lane and bar) lives in user/pf/pocket as two alternating CRC-checked files under that id, saved about 2 seconds after the last edit and restored, stopped and disarmed, whenever the tape is loaded. A new tape starts empty, a copied tape gets its own copy, and a tape whose id is in doubt is locked until the owner splits it (Shift + tan click twice). Phase 4: Shift + T2 arms the next tape start; native REC + PLAY then starts the pattern from bar 1 with the tape (mute and solo pick the lanes recorded), and the tape stopping stops it; arming is one-shot, so tape playback never doubles the drums. Phase 3: patterns of 1 to 4 bars (Shift + dark blue turn: length; Shift + tan turn: the bar edited), 16 steps a bar, hidden bars kept; a length change takes effect at a bar line. Phase 2.1: Shift + dark blue click mutes and Shift + tan click solos the selected lane (mute wins, several allowed, filtered when the schedule is built). Phase 2: eight lanes (KICK, SNARE, CL HAT, OP HAT, PERC 1, PERC 2, DRUM 7, DRUM 8), shown four at a time in two banks that follow the selected lane. Phase 1: a one-bar, 16-step drum step sequencer, a level 5 sequencer of its own at the end of the unit's list. Each lane is given a drum key by learning (dark blue click, then the key); the 16 leftmost keys toggle the selected lane's steps without sounding. Each step has a velocity and a microtiming of -12 to +12 pulses; each lane a swing of 0 to 12 pulses on its odd sixteenths and a timing offset of -24 to +24 pulses. T2 plays from the bar's start, T3 stops. It changes no place of the firmware and needs the base.",
+  "name": "pocket",
+  "version": 17,
+  "interface": 1,
+  "build": "build_pocket",
+  "sources": [
+    "examples/pocket/pocket.cpp",
+    "examples/pocket/pocket_card.s"
+  ],
+  "works_with": [],
+  "serves": [],
+  "exports": [],
+  "pictures": [],
+  "card": {
+    "level": 7,
+    "frame": "pocket_frame",
+    "pick": null,
+    "pictures": false,
+    "input": "pocket_input",
+    "folders": [
+      {
+        "name": "pocket",
+        "place": "pocket"
+      }
+    ],
+    "asks": [
+      {
+        "kind": "sequencer",
+        "name": "pocket",
+        "synth_only": false,
+        "all_midi": false,
+        "shown": "pocket_shown",
+        "tick": "pocket_tick",
+        "key": "pocket_key",
+        "run": "pocket_run",
+        "octave": null,
+        "playing": null
+      },
+      {
+        "kind": "keeps",
+        "name": "pocket",
+        "changed": "pocket_kept",
+        "keys": [
+          {
+            "name": "pocket_bank",
+            "files": [
+              "tape"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "marks": [],
+  "named": true,
+  "sum": true,
+  "path": null
+}
