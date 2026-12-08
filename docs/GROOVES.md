@@ -5,7 +5,7 @@ The groove is a layer applied when the schedule is built. The stored pattern nev
 ## How a hit is moved
 
 Terms:
-- **Role:** the lane's label. KICK, SNARE, CL HAT, OP HAT, PERC 1-2, and DRUM 7-8 (generic). Roles never depend on which sample a key plays.
+- **Role:** the lane's role from the ROLES page (v1.1; CONTROL_REFERENCE.md, ROLES). The defaults are the lane labels: KICK, SNARE, CL HAT, OP HAT, PERC 1-2, and DRUM 7-8 (texture). Roles never depend on which sample a key plays. Each role uses one of the six tables below: tom and percussion PERC's, ride the closed hat's, crash the open hat's, texture and unassigned the neutral (generic) table.
 - **Place:** the step's position in its bar (1-based steps): beat 1 (1), beat 3 (9), backbeats (5, 13), eighth offbeats in two sets, A (3, 11) and B (7, 15), "e" sixteenths (2, 6, 10, 14) and "a" sixteenths (4, 8, 12, 16). Every bar follows the same rules.
 - **Intensity `I`:** 0 to 100 % in 5 % steps. Every groove amount below is scaled by `I`, rounded with an integer multiply (no division).
 
@@ -14,9 +14,14 @@ Rules:
 2. **Swing.** Each preset has a swing in pulses at 100 %, scaled by `I`. A lane's odd steps (the "e" and "a" sixteenths) are delayed by the larger of the lane's own swing and the preset's, never by the two added. At 96 PPQN, one pulse is 1/48 of an eighth note: 2, 3, 4, 5, 6 and 1 pulses give 54.2, 56.3, 58.3, 60.4, 62.5 and 52.1 %. The 62 % target is reached as 62.5 %, the nearest step, which the page shows as 63 %.
 3. **Timing.** v = swing + microtiming + (the table's pulses × `I`). v is held to −20 … +27 pulses, which keeps a lane to at most two hits on one pulse, as before. The lane offset is then added and the total held to −36 … +48 pulses, the range manual timing already had.
 4. **Velocity.** stored velocity × (100 + (table % − 100) × `I`) / 100, held to 1 … 127.
-5. **Hits.** Nothing is added or removed. Mute and solo filter lanes as before, and they do not change any lane's hits.
+5. **Hits.** Nothing is added or removed. Mute and solo filter lanes as before. They change a hit's time only through rule 8: a lane that does not sound never anchors a step.
 6. **Generic lanes.** DRUM 7-8 get the preset's swing only; their tables are neutral.
 7. **Choosing a preset.** Moving off STRAIGHT while the intensity is 0 % sets it to 100 %.
+8. **Shared steps.** Drums that share a step move together, as a drummer's hands do.
+   - **The anchor** of a step is its sounding snare, otherwise its sounding kick, by the lanes' roles (the lowest-numbered lane when several share the role). A lane that is muted, soloed out or has no key never anchors, and neither does a step with a probability below 100 %. With one snare and one kick lane, the choice never depends on the other lanes.
+   - **Every other drum on the step is a follower.** Only its table offset (the role × place part of v) changes: it is held within 1 pulse of the anchor's, on the side the table puts it. A gap already within a pulse is kept exactly. Its swing, microtiming and lane offset are its own, untouched.
+   - **Unchanged:** the anchor, every hit on a step with no anchor (hats between the snare and kick keep their character), every velocity, and STRAIGHT.
+   - **The largest gap between drums sharing a step** (pulses at 100 %, no humanization or manual timing; before → now): BASEMENT 5 → 1, DETROIT 11 → 1, QUEENS 2 → 1, DUSTY 6 → 1, DRUNK 17 → 1, LIVE 2 → 1. At 40 %, DETROIT was 4 (28 ms at 90 BPM, heard as a flam).
 
 Each cell below reads *pulses / velocity %* at 100 % intensity (+ is later; 1 pulse is 6.9 ms at 90 BPM).
 
@@ -126,8 +131,9 @@ A draw depends only on the seed, the cycle, the lane and the step. It never depe
 
 1. **Bypass.** Timing 0 % and velocity 0 % is no humanization: the schedule is Phase 6.0's exactly, with any preset, mode or seed.
 2. **Independence.** Timing and velocity are separate draws. Timing alone leaves every velocity, and velocity alone leaves every time.
+   - **Shared steps.** A follower (groove rule 8) takes its anchor's timing draw instead of its own, so the hits on one step move together. Its velocity draw stays its own. At 100 % in STRAIGHT, 47 % of the hits sharing a step used to land 3 or more pulses apart; now none is apart. Hits with no anchor keep their own draws.
 3. **With or without a groove.** Humanization works with STRAIGHT and at 0 % intensity. It applies to all eight lanes, DRUM 7–8 included.
-4. **FIXED** (default). Every pass uses the draws of cycle 0, so the variation repeats exactly each loop, after a restart, a tape switch or a power cycle (the seed is kept with the tape). Mute, solo, the page, the length and edits of other steps never change a hit's variation. Lanes recorded in separate soloed passes therefore line up as the whole pattern does.
+4. **FIXED** (default). Every pass uses the draws of cycle 0, so the variation repeats exactly each loop, after a restart, a tape switch or a power cycle (the seed is kept with the tape). The page, the length and edits of other lanes' steps never change a hit's variation. Mute and solo change it only through the shared step (rule 8): lanes recorded in separate soloed passes line up as the whole pattern does wherever they share no step with a sounding snare or kick. Elsewhere a soloed follower takes its own draw and table offset, so its hits on those steps can differ from the whole pattern by the groove's gap and the draw. A snare soloed on its own, or the snare and kick soloed together, lines up exactly.
 5. **LIVE.** Pass n of a run uses the draws of cycle n. A new cycle starts only at the loop's end: the frame function builds the next cycle's schedule ahead, outside every real-time callback, and `tick` takes it with one pointer swap when the pattern wraps. Whenever POCKET is stopped, the cycle returns to 0. A run started from a stop therefore repeats the same sequence, and LIVE's first pass equals FIXED. If the next cycle is not ready at the loop's end (for example right after an edit), the current cycle plays once more and the log counts it as "repeated". An edit or a control change mid-cycle keeps the cycle being played.
 6. **Loop boundary (LIVE).** In cycles after the first, a hit stays on the side of each bar line around its step where its cycle-0 (FIXED) time is, and is held at the line if a draw would cross it. Every cycle's schedule therefore agrees on which hits play early in the last bar's tail and which play late in bar 1's head, at every length. No hit is played twice or dropped at a swap. FIXED needs no such rule: its schedule never changes, so the existing early and late windows handle any crossing.
 7. **Seed.** A tape has no seed until an amount is first set above 0 %. The seed is then made from the frame time and counters. It stays with the tape from then on, also at 0 %, so turning the amounts up again brings back the same variation. A copied tape keeps the original's seed. There is no control to choose a new seed.

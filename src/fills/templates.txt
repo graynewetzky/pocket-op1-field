@@ -1,0 +1,92 @@
+# POCKET fill templates (v1.1 phase 5.1): the approved 74 BPM library, 13 replacement phrases in five families. Compiled into
+# pocket_fills.h by make_fills.py; edit this file, then regenerate. A replacement fill silences the whole pattern in its window,
+# so each phrase carries its own time-keeping and its rests are real silence.
+# Each line: ROLE THRESHOLD[?] [DT] | cells |  (cells are 32nds: beat = "1 . e . & . a ."; see the phase 1 notes in FILLS.md)
+#   ROLE K kick, S snare, H closed hat, O open hat, T tom, R ride, C crash, P percussion, X texture
+#   cells . rest  v very soft  g ghost  l light  m medium  n normal  A accent  f/F flam  d/D drag  x remove (overlay only)
+# PICKUP: lazy lead-ins (a drag, a 32nd tail, a triplet). POCKET: sparse kick-snare space. SHIFT: the beat-4 snare displaced.
+# FUNK: ghosts and an open hat with the kick on the e of 4. DROP: stop-time, then a 32nd pickup. Not every family has every length.
+
+template PICKUP HALF flat
+H 0       | n . . . |
+S 0       | . . d . |
+
+template PICKUP BEAT flat
+H 0       | n . . . . . . . |
+S 0       | n . . . . . g . |
+S 0       | . . . . . . . l |
+K 40      | . . . . m . . . |
+
+template PICKUP TWO cresc
+H 0       | n . . . . . . . n . . . . . . . |
+K 0       | n . . . . . . . . . . . m . . . |
+S 0       | . . . . . . . . A . . . . . . . |
+S 0    4  | . . . . . . . . . . . . . g . . |
+S 0    8  | . . . . . . . . . . . . . . m . |
+
+template POCKET TWO flat
+H 0       | n . . . . . . . n . . . . . . . |
+O 0       | . . . . . . . . . . . . n . . . |
+K 0       | n . . . . . m . . . . . . . . . |
+S 0       | . . . . . . . . A . . . . . . . |
+K 50      | . . . . . . . . . . . . . . m . |
+
+template POCKET BAR flat
+H 0       | n . . . n . . . n . . . n . . . n . . . n . . . n . . . . . . . |
+H 0       | . . . . . . . . . . . . . . l . . . . . . . . . . . . . . . . . |
+O 0       | . . . . . . . . . . . . . . . . . . . . . . . . . . . . n . . . |
+K 0       | n . . . . . . . . . . . . . m . n . . . . . . . . . . . . . . . |
+S 0       | . . . . . . . . A . . . . . . . . . . . . . . . A . . . . . . . |
+K 45      | . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . m . |
+S 75?     | . . . . . . . . . . . . . . . . . . . . . . v . . . . . . . . . |
+
+template SHIFT BEAT flat
+H 0       | n . . . . . . . |
+K 0       | . . m . . . . . |
+S 0       | . . . . A . . . |
+S 50      | . . . . . . g . |
+
+template SHIFT TWO flat
+H 0       | n . . . . . . . n . . . . . . . |
+O 0       | . . . . n . . . . . . . . . . . |
+K 0       | n . . . . . m . . . m . . . . . |
+S 0       | . . g . . . . . . . . . A . . . |
+
+template SHIFT BAR flat
+H 0       | n . . . n . . . n . . . n . . . n . . . . . . . n . . . . . . . |
+O 0       | . . . . . . . . . . . . . . . . . . . . n . . . . . . . . . . . |
+K 0       | n . . . m . . . . . . . . . . . . . . . n . m . . . . . . . . . |
+S 0       | . . . . . . . . A . . . . . g . . . . . . . . . . . . . A . . . |
+S 60?     | . . . . . . . . . . . . . . . . . . g . . . . . . . . . . . . . |
+S 80?     | . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . g . |
+
+template FUNK BEAT flat
+H 0       | n . . . . . . . |
+O 0       | . . n . . . . . |
+K 0       | . . n . . . . . |
+S 0       | A . . . . . g . |
+
+template FUNK TWO flat
+H 0       | n . . . n . . . n . . . n . . . |
+H 45      | . . l . . . l . . . . . . . l . |
+O 0       | . . . . . . . . . . n . . . . . |
+K 0       | . . . . n . . . . . n . . . . . |
+S 0       | . . g . . . . . A . . . . . g . |
+
+template FUNK BAR flat
+H 0       | n . . . n . . . n . . . n . . . n . . . n . . . n . . . n . . . |
+H 45      | . . l . . . l . . . l . . . . . . . l . . . l . . . . . . . l . |
+O 0       | . . . . . . . . . . . . . . n . . . . . . . . . . . n . . . . . |
+K 0       | n . . . . . m . . . . . . . . . . . . . n . . . . . n . . . . . |
+S 0       | . . . . . . . . A . . . . . g . . . g . . . . . A . . . . . g . |
+S 65?     | . . . . . . . . . . . . . . . . . . . . . . v . . . . . . . . . |
+
+template DROP TWO flat
+K 0       | n . . . . . . . . . . . . . . m |
+S 0       | A . . . . . . . . . . . . . . . |
+S 0       | . . . . . . . . . . . . . . g . |
+
+template DROP BAR flat
+K 0       | n . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . m |
+S 0       | . . . . . . . . . . . . A . . . . . . . . . . . . . . . . . g . |
+K 55      | . . . . . . . . . . . . . . . . n . . . . . . . . . . . . . . . |

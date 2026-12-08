@@ -1,4 +1,4 @@
-# POCKET v1.0.0: control reference
+# POCKET v1.1.0: control reference
 
 Encoders, left to right: **dark blue**, **tan**, **white**, **orange**. "Click" is pressing the encoder. POCKET plays the **drum** engine only. Hold the unit's **help** key on any page for the same information on the unit; the sheet changes nothing, and the playback goes on.
 
@@ -13,7 +13,7 @@ Encoders, left to right: **dark blue**, **tan**, **white**, **orange**. "Click" 
 | Dark blue click | learn: press a drum key and it becomes the lane's key | mute the lane |
 | Tan click | the selected step on or off | solo the lane |
 | White click | the EDIT page | the GROOVE page |
-| Orange click | not used | the STEP FX page |
+| Orange click | the FILL page | the STEP FX page |
 | **T2** | play from bar 1 (again: restart) | arm the next tape start (or disarm) |
 | **T3** | stop | |
 | Drum keys 1 to 16 | toggle that step of the selected lane, silently | |
@@ -59,9 +59,60 @@ The pattern is never changed: the groove and the humanization are applied when t
 
 Whole steps are copied (on, velocity, timing, probability); keys, swing, offset, mute, solo, length, groove and humanization are not touched. PASTE needs a clipboard of the same scope. There is one clipboard and one undo (the last paste or clear); a step edit drops the undo, and both are kept in memory only, cleared when a tape loads.
 
+## FILL page (orange click on the grid; orange click goes back)
+
+| Control | Plain | With Shift |
+| --- | --- | --- |
+| Dark blue turn | family: PICKUP, POCKET, SHIFT, FUNK, DROP | |
+| Tan turn | intensity 0 to 100 % | |
+| White turn | slot A to D | |
+| Orange turn | length: 1/2 beat, 1 beat, 2 beats, 1 bar | |
+| Dark blue click | GENERATE a new candidate (asks first if it has unsaved edits) | the ROLES page |
+| Tan click | AUDITION the candidate at the end of the bar | audition the selected slot |
+| White click | LOCK the candidate into the slot (a full slot asks first and says how many arrangement bars use it) | FILL EDIT |
+| Orange click | back to the grid | the ARRANGE page |
+
+Not every family has every length (NO PHRASE OF THIS LENGTH). Changing the settings marks the candidate OLD SETTINGS until you generate again; a locked slot never changes with them. No audition while the tape runs or while an arrangement with fills is on. A new fill replaces the whole beat for its length; fills locked by earlier development builds layer over the beat as they did.
+
+## FILL EDIT (Shift + white click on FILL)
+
+| Control | Plain | With Shift |
+| --- | --- | --- |
+| Dark blue turn | lane 1 to 8 | |
+| Tan turn | the next position or stroke on the lane (each stroke of a flam, drag or triplet is a stop of its own; empty 32nd positions in between) | |
+| White turn | the stroke's timing, 1 pulse a detent (inside the fill's window) | a 32nd a detent |
+| Orange turn | the stroke's velocity, 1 to 127 | 10 a detent |
+| Dark blue click | audition the edited candidate | a new empty fill (CUSTOM) of the length chosen on FILL |
+| Tan click | add a stroke at the empty position (where the beat's own step would sound, velocity 90), or remove the selected stroke | load the slot chosen on FILL into the candidate |
+| White click | LOCK into the slot chosen on FILL (asks first when full) | CLEAR that slot (twice; not while an arrangement uses it) |
+| Orange click | back to FILL | undo all edits since generate, load or lock (twice) |
+
+The header shows the fill, its stroke count (up to 32) and UNSAVED. Edited fills show `*` after their name. Nothing is regenerated or re-grooved after an edit. Two strokes of one drum key never share a pulse (refused, said). Editing is refused while the tape is armed or recording.
+
+## ARRANGE page (Shift + orange click on FILL; orange click goes back)
+
+| Control | Action |
+| --- | --- |
+| Dark blue turn | the bar to edit (1 to 16) |
+| Tan turn | its fill: none or a locked slot A to D |
+| Orange turn | arrangement length: 1, 2, 4, 8 or 16 bars (bars beyond it are kept) |
+| Tan click | the bar gets no fill |
+| White click | the arrangement on or off |
+
+T2 previews the arrangement from bar 1; Shift + T2, then REC and PLAY, records exactly the preview. `~`: the bar's fill was locked under another groove, beat or lane role (it plays as locked). `!`: it cannot play (a lane's key changed, or a lane it strikes became texture or unassigned): T2 and arming are refused until it is fixed or the arrangement is off. No changes while the tape is armed or recording.
+
+## ROLES page (Shift + dark blue click on FILL; orange click or Shift + dark blue click goes back)
+
+| Control | Action |
+| --- | --- |
+| Dark blue turn | lane 1 to 8 |
+| Tan turn | its role: KICK, SNARE, CL HAT, OP HAT, TOM, RIDE, CRASH, PERC, FX (texture), NONE (unassigned) |
+
+The defaults are the lane labels. A role changes no key and no step; the groove and the fills follow it, and the grid labels a lane by its role when it is not the default. Texture and unassigned lanes get no fill strokes. Kept with the tape. No changes while the tape is armed or recording.
+
 ## On every page
 
-Drum keys play the drum on the GROOVE, STEP FX and EDIT pages (they toggle steps only on the grid). T2, T3 and Shift + T2 work everywhere. While **help** is held, the knobs, their clicks and T1 to T4 do nothing; turn any knob to change the sheet's page.
+Drum keys play the drum on the GROOVE, STEP FX, EDIT, FILL, FILL EDIT, ARRANGE and ROLES pages (they toggle steps only on the grid). T2, T3 and Shift + T2 work everywhere. While **help** is held, the knobs, their clicks and T1 to T4 do nothing; turn any knob to change the sheet's page.
 
 ## Header messages
 
@@ -69,4 +120,4 @@ On the right of the header: a short message (**COPIED BAR 1**, **KICK MUTED**, *
 
 ## Saving and tapes
 
-Each tape has its own pattern, saved automatically about two seconds after the last change (no save key) and restored when the tape loads, stopped and disarmed. A new tape starts empty; a copied tape gets its own copy. To record the pattern to tape: Shift + T2 arms (the header says TAPE ARMED and the legend says NOW HOLD REC AND PRESS PLAY; Shift + T2 again, or T3, cancels). Then hold REC and press PLAY on the unit: the pattern starts at bar 1 with the tape (the header turns red: TAPE BAR n) and stops when the tape stops; T3 also stops the pattern. Arming is one-shot. POCKET follows the unit's tape clock, so it shows TAPE, not REC: it cannot tell a recording from a tape that is only playing.
+Each tape has its own pattern, lane roles, locked fills and arrangement, saved automatically about two seconds after the last change (no save key) and restored when the tape loads, stopped and disarmed. The candidate fill and unsaved edits are not kept. A new tape starts empty; a copied tape gets its own copy. To record the pattern to tape: Shift + T2 arms (the header says TAPE ARMED and the legend says NOW HOLD REC AND PRESS PLAY; Shift + T2 again, or T3, cancels). Then hold REC and press PLAY on the unit: the pattern starts at bar 1 with the tape (the header turns red: TAPE BAR n) and stops when the tape stops; T3 also stops the pattern. Arming is one-shot. POCKET follows the unit's tape clock, so it shows TAPE, not REC: it cannot tell a recording from a tape that is only playing.

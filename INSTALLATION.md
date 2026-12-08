@@ -1,4 +1,4 @@
-# Installing POCKET v1.0.0
+# Installing POCKET v1.1.0
 
 > **Important — Use at Your Own Risk**
 >
@@ -30,13 +30,15 @@ An OP-1 Field running the open-field firmware (OS 1.7.3) with `base.pack` instal
 
 ## Update from an earlier POCKET build
 
-Replace the old `pocket.pack` with the new file and reboot. Your tapes' patterns live in a separate folder and are never deleted or changed by the update; a pattern saved by build 7.4 to 8.0 (packs 15 to 16) is read unchanged, because the storage format did not change in this build.
+Replace the old `pocket.pack` with the new file and reboot. Your tapes' patterns live in a separate folder and are never deleted or changed by the update: v1.1.0 reads every pattern saved by v1.0.0 unchanged, with the same keys and groove. Each tape starts v1.1.0 with the default lane roles, empty fill slots and no arrangement.
+
+**Going back to v1.0.0** (downgrade): v1.0.0 reads every pattern v1.1.0 saved (the pattern files did not change). It does not know fills, roles or arrangements, which v1.1.0 keeps in a second pair of files per tape (`t<id>xa.bin`, `t<id>xb.bin`). Those files stay in the folder untouched, and v1.1.0 finds them again if you reinstall it.
 
 ## Backup
 
 Keep two things outside the unit:
 - the pack file you installed (keep every build that worked for you);
-- the `pocket` folder (the unit keeps it under `user/pf/pocket`; in disk mode it appears beside `packs/`). It holds one pair of small files per tape (`t<id>a.bin`, `t<id>b.bin`) and the tape list (`tapes-a.bin`, `tapes-b.bin`). Keep every file: a pattern that no tape claims any more is still your work.
+- the `pocket` folder (the unit keeps it under `user/pf/pocket`; in disk mode it appears beside `packs/`). It holds a pair of small files per tape for its pattern (`t<id>a.bin`, `t<id>b.bin`), and since v1.1.0 a second pair for its roles, locked fills and arrangement (`t<id>xa.bin`, `t<id>xb.bin`), and the tape list (`tapes-a.bin`, `tapes-b.bin`). Keep every file: a pattern that no tape claims any more is still your work.
 
 ## Remove
 

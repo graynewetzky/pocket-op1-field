@@ -1,4 +1,18 @@
-# POCKET v1.0.0: known limitations
+# POCKET v1.1.0: known limitations
+
+## Not individually verified for v1.1.0
+v1.1.0 was approved for release by the author after hardware rounds on one unit; in several rounds the author gave a general approval without marking every check. These are not passed and not failed:
+- the fill arrangement round: 12 checks unmarked;
+- the lane roles round: 17 checks untested;
+- the per-tape persistence round: workflows not reported one by one (persistence approved after extended use);
+- the FILL EDIT round: two of five workflows.
+
+What each round covered is in `docs/HARDWARE_VALIDATION.md`.
+
+## Open behaviours to know
+- **Soloed stems:** when the snare or kick is muted or soloed out, the drums sharing its steps fall back to their own groove timing. A lane recorded alone can therefore differ slightly in time from the full beat on those steps.
+- **LIVE humanization** depends on the display's frame timing to prepare the next loop (if a loop is not ready in time, the previous variation plays once more).
+- **Pattern steps stay editable while recording** (fills, roles and the arrangement are frozen while armed or recording).
 
 ## Not tested for v1.0.0
 The author decided to release v1.0.0 without running these checks on a unit, and accepts that limitation. They are neither passed nor failed; treat the behavior as unverified, and keep backups.
@@ -19,7 +33,10 @@ An intermittent loss of audio while the tape ran was observed on the test unit d
 - **Drum engine only.** POCKET does not play the synth; the key mapping is the drum's.
 - **The unit's octave change alters the drum sounds.** This happens inside the stock drum engine and cannot be fixed by a pack. POCKET locks the octave keys on its own page but cannot stop the change made on another page of the unit.
 - 8 lanes, 16 steps a bar, 1 to 4 bars, 4/4. One clipboard and one undo (the last paste or clear), in memory only, cleared when a tape loads or on power-off.
-- No ratchets, flams, live drum recording, custom lane names or pattern rotation; they are not part of v1.0.
+- No ratchets, live drum recording, custom lane names or pattern rotation. (Flams and drags exist in fills.)
+- **Fills:** five families, 13 phrases; not every family has every length (the page says NO PHRASE OF THIS LENGTH). A fill's length is fixed when it is made. FILL EDIT moves by the pulse and adds on 32nd positions; it has no copy/paste of strokes and no single-step undo (undo all edits only). At most 32 strokes a fill; two strokes of one drum key never share a pulse.
+- **Fills from v1.0.x development builds** (earlier fills layered over the beat) still play as they were made; they cannot be converted to the new replacing kind.
+- **Fills, roles and arrangements are lost on a downgrade** to v1.0.0 (patterns are kept); see INSTALLATION.md.
 - The EDIT page copies between like scopes only (a BAR can be pasted into a BAR, a LANE into a LANE, the PATTERN into the PATTERN).
 - A tape whose pattern uses a probability, a LIVE humanization or a groove is not readable by older POCKET builds (they skip it and restore the tape's older save). Newer builds read every older file.
 - The tape's identity rules: if a tape's id cannot be told safely, the page locks (ID LOCK) and writes nothing until you split it (Shift + tan click twice). A tape that holds no id waits ("WAITING FOR THE TAPE") until a tape is loaded from the tape list.

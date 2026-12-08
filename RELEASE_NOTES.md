@@ -1,5 +1,18 @@
 # POCKET release notes
 
+## v1.1.0 (pack 27)
+
+**Risk disclosure:** some hardware checks were not individually verified (see KNOWN_LIMITATIONS.md). Back up your tapes and your `pocket` folder before installing. See the warning in README.md.
+
+- **Drum fills:** generate, audition (at the end of the bar), and lock into four slots. Five families tuned for 70–80 BPM boom bap: PICKUP, POCKET, SHIFT, FUNK, DROP (13 phrases).
+- **Complete replacement:** while a new fill plays, the whole beat is silent for its length (nothing leaks in), and it resumes cleanly on the next downbeat. Auditions, the arrangement and the tape behave the same.
+- **FILL EDIT:** edit any single stroke (velocity, timing to the pulse), add or remove strokes, build a fill from scratch, load a slot to edit it, undo all edits; a slot changes only by LOCK.
+- **ARRANGE:** fills placed over 1 to 16 bars; T2 previews; the tape records exactly the preview. Locked fills show `~` when the beat or groove changed since (they still play) and `!` when they cannot play (a key or lane role changed in an incompatible way).
+- **ROLES:** a role for each lane (kick, snare, closed hat, open hat, tom, ride, crash, percussion, texture, unassigned); the groove and fills follow it.
+- **Groove timing:** drums sharing a step stay within a pulse of the snare (or kick), removing accidental flams.
+- **Per-tape storage:** roles, locked fills and the arrangement are kept per tape in a second file pair; patterns stay in the v1.0.0 format.
+- **Compatibility:** v1.0.0 patterns load unchanged. Downgrading to v1.0.0 keeps patterns but not fills, roles or arrangements.
+
 ## v1.0.0 (pack 17)
 
 **Risk disclosure:** released by the author without five hardware checks (see "Not tested for v1.0.0" in KNOWN_LIMITATIONS.md) and with an unexplained, intermittent audio suppression seen during development that could not be reproduced with this build and remains under observation. Back up your tapes and your `pocket` folder before installing. See the warning in README.md.

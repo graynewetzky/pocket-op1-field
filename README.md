@@ -2,7 +2,7 @@
 
 **A groove-focused drum step sequencer for the Teenage Engineering OP-1 Field.**
 
-POCKET adds a step sequencer to the drum engine: program a pattern on a 16-step grid, give it a feel with groove presets, and record it to tape in time. Every tape remembers its own pattern. It is a community-built pack for [open-field](https://github.com/LaP0573/open-field), free and open source.
+POCKET adds a step sequencer to the drum engine: program a pattern on a 16-step grid, give it a feel with groove presets, add drum fills you generate, audition, edit and arrange, and record it all to tape in time. Every tape remembers its own pattern, fills and arrangement. It is a community-built pack for [open-field](https://github.com/LaP0573/open-field), free and open source.
 
 > **Important — Use at Your Own Risk**
 >
@@ -17,9 +17,9 @@ POCKET adds a step sequencer to the drum engine: program a pattern on a 16-step 
 <!-- download -->
 ## Download POCKET
 
-**[Download POCKET v1.0.0 (pocket-v1.0.0.zip) from the latest release](https://github.com/graynewetzky/pocket-op1-field/releases/latest)**
+**[Download POCKET v1.1.0 (pocket-v1.1.0.zip) from the latest release](https://github.com/graynewetzky/pocket-op1-field/releases/latest)**
 
-Download the file named **`pocket-v1.0.0.zip`** under "Assets" on that page, and follow [INSTALLATION.md](INSTALLATION.md). The "Source code (zip)" and "Source code (tar.gz)" links GitHub adds to every release are for programmers and are **not** the installation package. You do not need any programming tools to install POCKET.
+Download the file named **`pocket-v1.1.0.zip`** under "Assets" on that page, and follow [INSTALLATION.md](INSTALLATION.md). The "Source code (zip)" and "Source code (tar.gz)" links GitHub adds to every release are for programmers and are **not** the installation package. You do not need any programming tools to install POCKET.
 <!-- /download -->
 
 ## Features
@@ -30,18 +30,24 @@ Download the file named **`pocket-v1.0.0.zip`** under "Assets" on that page, and
 - **Per-step control:** velocity, micro-timing, and a probability for every step.
 - **Mute and solo** for each lane.
 - **Editing:** copy, paste, clear and one undo over a bar, a lane or the whole pattern.
-- **A pattern for every tape**, saved automatically and restored when the tape loads.
+- **Everything per tape:** each tape's pattern, roles, locked fills and arrangement are saved automatically and restored when the tape loads.
 - **One-shot tape recording:** arm POCKET, start the tape with REC and PLAY, and the pattern starts in sync at bar 1.
+- **Drum fills (v1.1):** generate a fill from five families tuned for 70–80 BPM boom bap (PICKUP, POCKET, SHIFT, FUNK, DROP), audition it at the end of the bar, and lock it into one of four slots. While a new fill plays, it replaces the whole beat for its length; the beat resumes cleanly on the next downbeat.
+- **Fill editing (v1.1):** change any single stroke of a fill (its velocity, its timing to the pulse), add or remove strokes, or build a fill from scratch. A slot changes only when you lock.
+- **Arrangement (v1.1):** place locked fills in bars 1 to 16; T2 previews it and the tape records exactly what you previewed.
+- **Lane roles (v1.1):** tell POCKET which drum each lane is (kick, snare, hats, tom, ride, crash, percussion, texture or unassigned); the groove and the fills follow.
+- **Tighter groove (v1.1):** drums that share a step (a hat on the snare, say) now move together instead of flamming.
 - **Help on the unit:** hold the help key on any page.
 
 ## Requirements
 
 - OP-1 Field running **OS 1.7.3** with [open-field](https://github.com/LaP0573/open-field) installed, including its `base.pack` (POCKET was built against base release 49).
+- Updating from v1.0.0: your patterns are kept. Going back to v1.0.0 keeps your patterns but not fills, roles or arrangements (see [INSTALLATION.md](INSTALLATION.md)).
 - POCKET plays the **drum engine** only.
 
 ## Download and install
 
-1. Download `pocket-v1.0.0.zip` from the Releases page and check it against the published checksum.
+1. Download `pocket-v1.1.0.zip` from the Releases page and check it against the published checksum.
 2. Back up your `packs` folder and your `pocket` folder (if you have one) from the unit.
 3. Copy `pocket.pack` into the unit's `packs` folder (disk mode, or the open-field install page), then restart.
 4. Choose the **drum** engine, open the sequencer screen, pick **pocket** at the end of the list and switch it on.
@@ -58,12 +64,13 @@ The four encoders are **dark blue**, **tan**, **white** and **orange**, left to 
 4. **Play:** press **T2**. Press **T3** to stop.
 5. **Add feel:** Shift + click white opens the groove page. Turn dark blue to choose a preset and tan for its intensity.
 6. **Record to tape:** press **Shift + T2** to arm, then hold **REC** and press **PLAY**. Stop the tape to end.
+7. **Add a fill:** click orange to open FILL. Choose a family (dark blue) and length (orange), click dark blue to generate, click tan to audition at the end of the bar, click white to lock it into a slot. Shift + white click opens FILL EDIT to change single strokes; Shift + orange click opens ARRANGE to place fills in bars.
 
 Hold **help** at any time for the controls of the page you are on. Full list: [docs/CONTROL_REFERENCE.md](docs/CONTROL_REFERENCE.md).
 
 ## Known limitations
 
-Five checks were not tested for v1.0.0 (tape duplication and renaming, rapid tape switching, the EDIT page's clear/undo/confirm/cancel, the Help sheets on every page, and patterns saved by older builds), see [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md). Drum engine only; 4/4; no ratchets, flams or live recording of hits; the unit's octave keys alter drum sounds and POCKET can only lock them on its own page. An intermittent loss of audio while the tape ran was observed during development and could not be reproduced afterwards with the unchanged release; it remains under observation ([details](docs/audio-suppression-investigation.md)). Full list: [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md).
+Some hardware checks were not individually verified, for v1.0.0 and for v1.1.0 (see [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md)). A soloed lane can sound slightly different in time from the full beat on steps it shares with the snare or kick; pattern steps stay editable while recording. Drum engine only; 4/4; no ratchets or live recording of hits; the unit's octave keys alter drum sounds and POCKET can only lock them on its own page. An intermittent loss of audio while the tape ran was observed during development and could not be reproduced afterwards with the unchanged release; it remains under observation ([details](docs/audio-suppression-investigation.md)). Full list: [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md).
 
 ## Support and bug reports
 

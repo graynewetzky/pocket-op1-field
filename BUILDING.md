@@ -16,6 +16,6 @@ Nothing here is needed to use POCKET: install `dist/pocket.pack` (INSTALLATION.m
    OPEN_FIELD=/path/to/open-field sh scripts/build.sh     # builds and compares with dist/pocket.pack
    OPEN_FIELD=/path/to/open-field sh tests/run.sh         # host tests (clang++, python3)
    ```
-`src/pocket_card.s` is generated from `src/recipe.json` by `pack_build.py card`; `scripts/build.sh` regenerates it. The host tests compile the real source on a computer with the base's calls stubbed. They prove logic, not behaviour on a unit.
+`src/pocket_card.s` is generated from `src/recipe.json` by `pack_build.py card`; `scripts/build.sh` regenerates it. `src/pocket_fills.h` is generated from `src/fills/templates.txt` by `python3 -I src/fills/make_fills.py`. The host tests compile the real source on a computer with the base's calls stubbed. They prove logic, not behaviour on a unit.
 
-Expected: `pocket.pack` 65,420 bytes, SHA-256 `e8a93572e03fb917fa2f73813b7c36512c3ea42ded2537d59029e03948039262`; 21,215,316 host checks, all passed.
+Expected: `pocket.pack` 131,028 bytes, SHA-256 `b1cc6879ae6c3ea5b5037d75d5cb5f92a33622f861494cfb890cde91a00ae78f`; 22,303,531 host checks, all passed.

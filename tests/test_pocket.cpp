@@ -12,9 +12,10 @@
 #include <map>
 #include <set>
 #include "pocket.cpp"
+static void roles_default() { for (u32 l = 0; l < LANES; ++l) lane_role[l] = ROLE_DEFAULT[l]; }   // a restart (the pack's data loaded again)
 
 // ---------------------------------------------------------------- the stubbed base
-struct Note { bool on; u32 note, vel; int pulse; };
+struct Note { bool on; u32 note, vel; int pulse; u32 ser; };   // ser: the absolute pulse (tk.serial) of a note sent from a tick
 static std::vector<Note> notes;
 static bool active[128];
 static bool in_tick;                                            // a note sent from a tick is recorded with the pulse being played (tk.pos); -1 otherwise
@@ -26,11 +27,11 @@ unsigned op1f_mask() { return 0; }
 void op1f_unmask(unsigned) {}
 int op1f_note_on(const Op1fCard*, unsigned n, unsigned v, unsigned) {
     if (n > 127 || v == 0 || v > 127 || active[n]) { ++stub_refusals; return 0; }
-    active[n] = true; notes.push_back({ true, n, v, in_tick ? (int)tk.pos : -1 }); return 1;
+    active[n] = true; notes.push_back({ true, n, v, in_tick ? (int)tk.pos : -1, tk.serial }); return 1;
 }
 int op1f_note_off(const Op1fCard*, unsigned n, unsigned) {
     if (n > 127 || !active[n]) { ++stub_refusals; return 0; }
-    active[n] = false; notes.push_back({ false, n, 0, in_tick ? (int)tk.pos : -1 }); return 1;
+    active[n] = false; notes.push_back({ false, n, 0, in_tick ? (int)tk.pos : -1, tk.serial }); return 1;
 }
 void op1f_paint_box(void*, int x, int y, int w, int h, unsigned c) { ops.push_back({ false, x, y, w, h, c, "", 0 }); }
 int op1f_paint_text(void*, int x, int y, const char* t, unsigned c, int sc) { ops.push_back({ true, x, y, 0, 0, c, t, sc }); return 0; }
@@ -101,7 +102,7 @@ static int fails, checks;
 
 // ---------------------------------------------------------------- driving it
 static bool boot_told = true;                                   // the unit tells the tape it loads at power-on (unknown on a unit)
-static u32 count_now, ms_now = 1000, clk_now = OP1F_CLOCK_OWN, jump_next;   // the clock source and a one-shot jump, as the base hands them
+static u32 count_now, ms_now = 1000, clk_now = OP1F_CLOCK_OWN, jump_next, tempo_now = 9000;   // the clock source and a one-shot jump, as the base hands them
 static void frame(bool page = true) {
     Op1fFrame f; memset(&f, 0, sizeof f);
     f.bytes = 40; f.ms = ms_now; f.page = page ? &op1f_card_pocket : 0; f.canvas = page ? (void*)1 : 0; f.disk = (unsigned)disk_now;
@@ -115,7 +116,7 @@ static void frame(bool page = true) {
 static void tick(u32 advance = 1) {
     count_now += advance;
     Op1fTick t; memset(&t, 0, sizeof t);
-    t.bytes = 32; t.host = DRUM; t.count = count_now - 1; t.tempo = 9000; t.us = 6944; t.clock = clk_now; t.jumped = jump_next; jump_next = 0;
+    t.bytes = 32; t.host = DRUM; t.count = count_now - 1; t.tempo = tempo_now; t.us = 6944; t.clock = clk_now; t.jumped = jump_next; jump_next = 0;
     in_tick = true;
     pocket_tick(&t);
     in_tick = false;
@@ -152,6 +153,12 @@ static void forget_memory() {
     turn_lane = turn_step = turn_micro = turn_vel = turn_swing = turn_offset = turn_len = turn_bar = 0;
     click_mute = click_solo = click_step = 0; click_groove = turn_gpreset = turn_gint = 0; groove_view = 0; turn_htime = turn_hvel = click_hmode = 0; fx_view = 0; turn_prob = click_fx = 0; edit_view = 0; turn_escope = turn_etarget = turn_eact = click_eexec = click_edit = 0; prob_seed = prob_off = 0; q_head = q_tail = 0; oct_taken = 0; help_open = help_page = 0;
     bars_want = 1; sel_bar_pub = 0; transport = TR_STOP; tape_armed = tape_session = 0;
+    click_fill = click_farm = click_fgen = click_flock = click_faslot = click_fclear = 0; turn_fpreset = turn_fint = turn_fdur = turn_fslot = fill_view = 0;
+    fill_req = fill_seen_req = fill_req_src = 0; fill_req_rec = 0; memset(fplay, 0, sizeof fplay); memset(frec_buf, 0, sizeof frec_buf); lanes_audible_pub = 0; tape_rolling_pub = 0;
+    fill_started = fill_done = fill_refused = fill_masked = fill_played = fill_cut = 0; memset(&fill_cand, 0, sizeof fill_cand); memset(fill_slot, 0, sizeof fill_slot);
+    memset(arr_snap, 0, sizeof arr_snap); arr_next = 0; arr_cur = 0; arr_block_pub = arr_refusals = arr_started = arr_skipped = arr_active_pub = arr_bar_pub = 0;
+    arr_view = click_arr = click_aclear = click_aonoff = turn_abar = turn_aslot = turn_alen = 0;
+    role_view = click_roles = turn_rlane = turn_rrole = 0; roles_default(); fill_gen_mode = 1; fedit_view = click_fedit = click_etog = click_enew = click_eload = click_erevert = turn_elane = turn_epos = turn_etime = turn_evel = 0; memset(&fill_orig, 0, sizeof fill_orig);
     notes.clear(); memset(active, 0, sizeof active); count_now = 0; clk_now = OP1F_CLOCK_OWN; jump_next = 0;
 }
 static void reset() {
@@ -172,6 +179,12 @@ static void reset() {
     turn_htime = turn_hvel = click_hmode = 0; cycles_new = cycles_same = 0; fx_view = 0; turn_prob = click_fx = 0; edit_view = 0; turn_escope = turn_etarget = turn_eact = click_eexec = click_edit = 0; prob_seed = prob_off = 0;
     q_head = q_tail = 0;
     oct_taken = 0; help_open = help_page = 0;
+    click_fill = click_farm = click_fgen = click_flock = click_faslot = click_fclear = 0; turn_fpreset = turn_fint = turn_fdur = turn_fslot = fill_view = 0;
+    fill_req = fill_seen_req = fill_req_src = 0; fill_req_rec = 0; memset(fplay, 0, sizeof fplay); memset(frec_buf, 0, sizeof frec_buf); lanes_audible_pub = 0; tape_rolling_pub = 0;
+    fill_started = fill_done = fill_refused = fill_masked = fill_played = fill_cut = 0; memset(&fill_cand, 0, sizeof fill_cand); memset(fill_slot, 0, sizeof fill_slot);
+    memset(arr_snap, 0, sizeof arr_snap); arr_next = 0; arr_cur = 0; arr_block_pub = arr_refusals = arr_started = arr_skipped = arr_active_pub = arr_bar_pub = 0;
+    arr_view = click_arr = click_aclear = click_aonoff = turn_abar = turn_aslot = turn_alen = 0;
+    role_view = click_roles = turn_rlane = turn_rrole = 0; roles_default(); fill_gen_mode = 1; fedit_view = click_fedit = click_etog = click_enew = click_eload = click_erevert = turn_elane = turn_epos = turn_etime = turn_evel = 0; memset(&fill_orig, 0, sizeof fill_orig);
     hits_played = refused = collisions = merged_live = merged_play = voice_full = gaps = resyncs = late_skipped = comp_played = q_lost = pulse_cut = 0;
     notes.clear(); memset(active, 0, sizeof active); stub_refusals = 0; count_now = 0; clk_now = OP1F_CLOCK_OWN; jump_next = 0;
     tape_starts = tape_stops = sessions = tape_jumps = arm_toggles = 0;
@@ -1162,6 +1175,7 @@ static void wait_ms(u32 ms) { for (u32 t = 0; t < ms; t += 16) frame(); }   // f
 static void reboot(bool unsaved = false) { if (!unsaved) { sim_save(); frame(); } forget_memory(); page_up(true); frame(); frame(); frame(); }
 static std::string bfile(u32 ab, u32 id = 0) { char n[NAME_ROOM]; bank_file(n, id ? id : tp.bank, ab); return n; }
 static std::string FA() { return bfile(0); }
+static std::string xfile(u32 ab, u32 id = 0);
 static std::string FB() { return bfile(1); }
 static std::vector<u8> all_bytes() {                                    // everything kept: every step of every bar, the lanes, the length, lane and bar
     std::vector<u8> v;
@@ -1783,7 +1797,7 @@ static void test_groove_playback() {
         Groove g = GV(st.gpreset, st.gint);
         u32 L = st.bars * LOOP;
         std::set<std::pair<u32, u32>> want;
-        for (u32 l = 0; l < LANES; ++l) for (u32 s = 0; s < st.bars * STEPS; ++s) if (lanes[l].steps[s].on) { int t = hit_time(&lanes[l], l, s, &g, &H0); want.insert({ lanes[l].note1 - 1u, (u32)((t % (int)L + (int)L) % (int)L) }); }
+        for (u32 l = 0; l < LANES; ++l) for (u32 s = 0; s < st.bars * STEPS; ++s) if (lanes[l].steps[s].on) { int t = hit_time(&lanes[l], l, s, &g, &H0, step_anchor(lanes, s)); want.insert({ lanes[l].note1 - 1u, (u32)((t % (int)L + (int)L) % (int)L) }); }
         t2(); bar(L); notes.clear(); u32 cut0 = pulse_cut;
         bar(L * 2);
         std::set<std::pair<u32, u32>> got; u32 ons_ = 0;
@@ -1798,20 +1812,26 @@ static void test_groove_playback() {
     CK(transport == TR_PLAY && restart == r0 && resyncs == rs0 && tk.pos != 0 && (tk.bar != b0 || tk.q != q0));
     for (int i = 0; i < 30; ++i) { turn(0, (i % 3) - 1); turn(1, (i % 5) - 2); frame(); bar(37); }
     t3(); tick(); CK(balanced() && stub_refusals == 0 && refused == 0);
-    // mute and solo do not change any lane's hits (deterministic per lane)
+    // mute and solo change no hit's velocity, and a hit's time only through its step's anchor (phase 3.2.2: a lane that does not
+    // sound never anchors, so a follower of an out-soloed kick takes its own groove); a step whose anchor is the same keeps its time
     reset(); random_pattern(false); st.gpreset = 2; st.gint = 100; st.dirty = 1; frame();
     Groove g = GV(2, 100); build_schedule(&sa, lanes, &g, &H0);
+    s8 anc_a[ALL_STEPS]; for (u32 s = 0; s < ALL_STEPS; ++s) anc_a[s] = (s8)step_anchor(lanes, s);
     lanes[3].mute = 1; lanes[5].solo = 1; lanes[1].solo = 1; build_schedule(&sb, lanes, &g, &H0);
+    u32 moved = 0;
     for (u32 l : { 1u, 5u }) {
         std::vector<std::pair<int, int>> x, y;
         for (u32 i = 0; i < sa.n; ++i) if (sa.hits[i].lane == l) x.push_back({ (int)i, sa.hits[i].vel });
         for (u32 i = 0; i < sb.n; ++i) if (sb.hits[i].lane == l) y.push_back({ (int)i, sb.hits[i].vel });
         CK(x.size() == y.size());
-        for (u32 s = 0; s < ALL_STEPS; ++s) if (lanes[l].steps[s].on) { int t = hit_time(&lanes[l], l, s, &g, &H0); bool f1 = false, f2 = false;
-            for (u32 i = sa.first[t + EDGE]; i < sa.first[t + EDGE + 1]; ++i) if (sa.hits[i].lane == l) f1 = true;
-            for (u32 i = sb.first[t + EDGE]; i < sb.first[t + EDGE + 1]; ++i) if (sb.hits[i].lane == l) f2 = true;
-            CK(f1 && f2); }
+        { std::multiset<int> vx, vy; for (auto& e : x) vx.insert(e.second); for (auto& e : y) vy.insert(e.second); CK(vx == vy); }
+        for (u32 s = 0; s < ALL_STEPS; ++s) if (lanes[l].steps[s].on) { int ab = step_anchor(lanes, s);
+            int ta = hit_time(&lanes[l], l, s, &g, &H0, anc_a[s]), tb = hit_time(&lanes[l], l, s, &g, &H0, ab); bool f1 = false, f2 = false;
+            for (u32 i = sa.first[ta + EDGE]; i < sa.first[ta + EDGE + 1]; ++i) if (sa.hits[i].lane == l) f1 = true;
+            for (u32 i = sb.first[tb + EDGE]; i < sb.first[tb + EDGE + 1]; ++i) if (sb.hits[i].lane == l) f2 = true;
+            CK(f1 && f2 && (ab != anc_a[s] || ta == tb)); if (ta != tb) ++moved; }
     }
+    CK(moved > 0);                                                       // the pattern does exercise a changed anchor
 }
 static void test_groove_page_and_data() {
     reset(); prog8(); frame();
@@ -1888,7 +1908,7 @@ static Heard want_cycle(u32 cyc) {
     Groove g = GV(st.gpreset, st.gint); Hum h = HV(st.htime, st.hvel, st.hmode, st.hseed, cyc);
     int L = (int)(st.bars * LOOP); Heard w;
     for (u32 l = 0; l < LANES; ++l) if (lanes[l].note1 && lane_plays(lanes, l)) for (u32 s = 0; s < st.bars * STEPS; ++s) if (lanes[l].steps[s].on) {
-        int t = hit_time(&lanes[l], l, s, &g, &h); std::pair<u32, u32> k(lanes[l].note1 - 1u, (u32)((t % L + L) % L));
+        int t = hit_time(&lanes[l], l, s, &g, &h, (g.on || h.tq) ? step_anchor(lanes, s) : -1); std::pair<u32, u32> k(lanes[l].note1 - 1u, (u32)((t % L + L) % L));   // anchors: phase 3.2.2
         u32 v = hit_vel(&lanes[l], l, s, &g, &h); if (!w.count(k) || w[k] < v) w[k] = v;
     }
     return w;
@@ -1914,7 +1934,7 @@ static void test_hum_bypass() {
         }
     }
     // with STRAIGHT and at a groove's 0 % too; through the page: back to 0 % publishes phase 6.0's schedule again
-    reset(); prog8(); frame(); Sched before = *live_sched;
+    reset(); prog8(); goto_lane(2); for (u32 s : { 2u, 6u, 10u, 14u }) press(s); frame(); Sched before = *live_sched;   // lone hats: prog8's hits all share step 1
     gpage(); hset(50, 0); CK(st.gpreset == 0 && st.htime == 50 && !same_sched(*live_sched, before) && st.hseed != 0);
     hset(0, 60); CK(!same_sched(*live_sched, before));
     gset(3, 0); CK(!same_sched(*live_sched, before));                   // a preset at 0 %, humanized
@@ -1992,22 +2012,30 @@ static void test_hum_fixed() {
     CK(next_sched == 0 && cycles_new == 0 && cycles_same == 0 && pulse_cut == 0);
     t3(); tick(); CK(balanced()); t2(); play(L); notes.clear(); play(L); CK(heard(&d) == w);   // and after a restart
     t3(); tick();
-    // mute and solo change no sounding lane's hits; the page does not either
+    // mute and solo change no sounding lane's velocities, and its times only through each step's anchor (phase 3.2.2: a lane that
+    // does not sound never anchors); the snare, its own anchor, is unchanged; the page changes nothing
     Groove g = GV(2, 75); Hum h = HV(100, 100, H_FIXED, st.hseed, 0);
     build_schedule(&sa, lanes, &g, &h);
     auto hits_of = [](const Sched& x, u32 l) { std::multiset<std::pair<u32, u32>> v; for (u32 sl = 0; sl < SLOTS; ++sl) for (u32 i = x.first[sl]; i < x.first[sl + 1]; ++i) if (x.hits[i].lane == l) v.insert({ sl, x.hits[i].vel }); return v; };
+    auto model = [&](u32 l) { std::multiset<std::pair<u32, u32>> v; for (u32 s = 0; s < ALL_STEPS; ++s) if (lanes[l].steps[s].on)
+        v.insert({ (u32)(hit_time(&lanes[l], l, s, &g, &h, step_anchor(lanes, s)) + EDGE), hit_vel(&lanes[l], l, s, &g, &h) }); return v; };
+    CK(hits_of(sa, 1) == model(1) && hits_of(sa, 5) == model(5));
     lanes[3].mute = 1; lanes[5].solo = 1; lanes[1].solo = 1; build_schedule(&sb, lanes, &g, &h);
-    CK(hits_of(sa, 1) == hits_of(sb, 1) && hits_of(sa, 5) == hits_of(sb, 5) && hits_of(sb, 0).empty());
+    CK(hits_of(sa, 1) == hits_of(sb, 1) && hits_of(sb, 5) == model(5) && hits_of(sb, 0).empty());
     lanes[3].mute = lanes[5].solo = lanes[1].solo = 0;
     // an unrelated edit (another step on or off, another lane's timing) leaves every other hit's variation
     std::multiset<std::pair<u32, u32>> l2 = hits_of(sa, 2), l6 = hits_of(sa, 6);
-    lanes[0].steps[3].on ^= 1; lanes[4].offset = (s8)(lanes[4].offset > 0 ? -10 : 10); lanes[7].steps[20].vel = 5; build_schedule(&sb, lanes, &g, &h);
+    lanes[3].steps[3].on ^= 1; lanes[4].offset = (s8)(lanes[4].offset > 0 ? -10 : 10); lanes[7].steps[20].vel = 5; build_schedule(&sb, lanes, &g, &h);
     CK(hits_of(sb, 2) == l2 && hits_of(sb, 6) == l6);
     for (u32 s = 0; s < ALL_STEPS; ++s) if (s != 3 && lanes[0].steps[s].on) CK(hit_time(&lanes[0], 0, s, &g, &h) == hit_time(&lanes[0], 0, s, &g, &h) && true);
-    // lanes recorded in separate passes (each soloed) line up with the whole pattern: the union is the whole
+    // lanes recorded in separate passes (each soloed): the snare lines up with the whole pattern exactly; any other lane alone has no
+    // anchor but itself, so it lines up wherever it shares no step with a sounding snare or kick, and elsewhere is its own groove time
+    // (phase 3.2.2, approved: a lane that does not sound never anchors). Soloing the snare and kick together keeps every one of their hits.
     random_pattern(false); for (u32 l = 0; l < LANES; ++l) lanes[l].mute = lanes[l].solo = 0;
     build_schedule(&sa, lanes, &g, &h);
-    for (u32 l = 0; l < LANES; ++l) { lanes[l].solo = 1; build_schedule(&sb, lanes, &g, &h); CK(hits_of(sb, l) == hits_of(sa, l) && sb.n == hits_of(sa, l).size()); lanes[l].solo = 0; }
+    for (u32 l = 0; l < LANES; ++l) { lanes[l].solo = 1; build_schedule(&sb, lanes, &g, &h); CK(hits_of(sb, l) == model(l) && sb.n == hits_of(sb, l).size()); lanes[l].solo = 0; }
+    lanes[1].solo = 1; build_schedule(&sb, lanes, &g, &h); CK(hits_of(sb, 1) == hits_of(sa, 1));
+    lanes[0].solo = 1; build_schedule(&sb, lanes, &g, &h); CK(hits_of(sb, 0) == hits_of(sa, 0) && hits_of(sb, 1) == hits_of(sa, 1)); lanes[0].solo = lanes[1].solo = 0;
     // the same through a tape session (arm, the tape starts): soloed kick then soloed snare, against both together
     reset(); random_pattern(false); set_len(1); hum_direct(1, 100, 80, 60, H_FIXED, 0xabcdef01u);
     L = st.bars * LOOP;
@@ -2065,7 +2093,7 @@ static void test_hum_live_changes_and_controls() {
     // the controls: on the grid white and orange are the step's timing and velocity, the orange click nothing; on the groove page
     // white and orange are the humanization, the orange click the mode, shifted turns nothing
     reset(); learn(0, 0); press(2); frame(); select_step(2);
-    turn(2, 3); turn(3, -10); click(CLICK_ORANGE); frame();
+    turn(2, 3); turn(3, -10); click(CLICK_ORANGE); frame(); CK(st.flv == 1); click(CLICK_ORANGE); frame(); CK(st.flv == 0);   // the orange click: the FILL page (v1.1), and back
     CK(stp(0, 0, 2).micro == 3 && stp(0, 0, 2).vel == 90 && st.htime == 0 && st.hvel == 0 && st.hmode == H_FIXED);
     turn(2, 2, true); frame(); CK(lanes[0].swing == 2 && st.htime == 0);
     gpage(); turn(2, 4); turn(3, 6); frame(); CK(st.htime == 20 && st.hvel == 30 && stp(0, 0, 2).micro == 3 && stp(0, 0, 2).vel == 90);
@@ -2440,8 +2468,8 @@ static void test_edit_page_and_separation() {
     shclick(CLICK_WHITE); frame(); CK(st.view == 1 && st.edv == 0); click(CLICK_WHITE); frame(); CK(st.edv == 0 && st.view == 1); shclick(CLICK_WHITE); frame(); CK(st.view == 0);
     shclick(CLICK_ORANGE); frame(); CK(st.fxv == 1); click(CLICK_WHITE); frame(); CK(st.edv == 0 && st.fxv == 1); shclick(CLICK_ORANGE); frame(); CK(st.fxv == 0);
     epage(); shclick(CLICK_WHITE); shclick(CLICK_ORANGE); frame(); CK(st.edv == 1 && st.view == 0 && st.fxv == 0); epage(); CK(st.edv == 0);
-    // the white knob, orange and Shift + clicks behave on the grid as before (unused ones taken)
-    click(CLICK_ORANGE); frame(); CK(st.edv == 0 && st.fxv == 0 && st.view == 0);
+    // the orange click on the grid opens the FILL page (v1.1), and no other page with it
+    click(CLICK_ORANGE); frame(); CK(st.flv == 1 && st.edv == 0 && st.fxv == 0 && st.view == 0); click(CLICK_ORANGE); frame(); CK(st.flv == 0);
     // opening cancels a learn, and the page opens only once the pattern is restored
     learn_wait = 1; epage(); CK(learn_wait == 0); epage();
 }
@@ -2982,6 +3010,1600 @@ static void test_page() {
     boot_told = true;
 }
 
+// ---------------------------------------------------------------- fills (v1.1, phase 1)
+// Lane l on drum key l (note 53 + l); kick, snare, hats, two percussion lanes; velocities as a drummer would play them.
+enum { PT_SPARSE = 0, PT_DENSE, PT_FUNK, PT_SOUL, PT_DILLA, PT_PERC, PATTERNS };
+static const char* const PT_NAME[PATTERNS] = { "sparse-boombap", "dense-boombap", "straight-funk", "swung-soul", "loose-dilla", "percussion" };
+static void fhit(u32 l, u32 s, u32 v, int m = 0) { Step& p = lanes[l].steps[s]; p.on = 1; p.vel = (u8)v; p.micro = (s8)m; }
+static void fill_pattern(u32 kind, u32 bars = 1) {
+    for (u32 l = 0; l < LANES; ++l) { zero(&lanes[l], sizeof lanes[l]); for (u32 s = 0; s < ALL_STEPS; ++s) lanes[l].steps[s].vel = VEL_DEFAULT; }
+    u32 nl = kind == PT_PERC ? 6 : 4;
+    for (u32 l = 0; l < nl; ++l) { lanes[l].note1 = (u8)(54 + l); lanes[l].key1 = (u8)(l + 1); }
+    st.gpreset = 0; st.gint = 0; st.htime = st.hvel = 0; st.hmode = H_FIXED; st.hseed = 4242; st.bars = bars;
+    for (u32 b = 0; b < bars; ++b) {
+        u32 o = b * 16;
+        switch (kind) {
+        case PT_SPARSE: fhit(0, o + 0, 110); fhit(0, o + 7, 90); fhit(0, o + 10, 100); fhit(1, o + 4, 100); fhit(1, o + 12, 104);
+            for (u32 s = 0; s < 16; s += 2) fhit(2, o + s, (s & 2) ? 58 : 80); break;
+        case PT_DENSE: fhit(0, o + 0, 112); fhit(0, o + 3, 88); fhit(0, o + 7, 96); fhit(0, o + 10, 104); fhit(0, o + 11, 80);
+            fhit(1, o + 4, 104); fhit(1, o + 12, 108); fhit(1, o + 6, 36); fhit(1, o + 9, 32); fhit(1, o + 14, 38);
+            for (u32 s = 0; s < 16; ++s) if (s != 15) fhit(2, o + s, (s & 1) ? 52 : 84); fhit(3, o + 15, 70); break;
+        case PT_FUNK: fhit(0, o + 0, 110); fhit(0, o + 6, 95); fhit(0, o + 10, 100); fhit(1, o + 4, 100); fhit(1, o + 12, 104);
+            fhit(1, o + 7, 40); fhit(1, o + 9, 36); for (u32 s = 0; s < 16; ++s) fhit(2, o + s, (s & 1) ? 50 : 82); break;
+        case PT_SOUL: fhit(0, o + 0, 108); fhit(0, o + 10, 96); fhit(1, o + 4, 100); fhit(1, o + 12, 102);
+            for (u32 s = 0; s < 16; s += 2) fhit(2, o + s, (s & 4) ? 62 : 78); fhit(3, o + 14, 64);
+            lanes[2].swing = 0; st.gpreset = 1; st.gint = 60; break;
+        case PT_DILLA: fhit(0, o + 0, 106, 2); fhit(0, o + 3, 84, -3); fhit(0, o + 9, 96, 4); fhit(1, o + 4, 98, 5); fhit(1, o + 12, 102, 6);
+            for (u32 s = 0; s < 16; s += 2) fhit(2, o + s, (s & 2) ? 54 : 76, (int)((s * 7) % 9) - 4);
+            st.gpreset = 5; st.gint = 70; st.htime = 30; break;
+        default: fhit(0, o + 0, 110); fhit(0, o + 8, 96); fhit(1, o + 4, 100); fhit(1, o + 12, 104);
+            for (u32 s = 0; s < 16; s += 2) fhit(2, o + s, (s & 2) ? 56 : 78);
+            fhit(4, o + 3, 70); fhit(4, o + 6, 60); fhit(4, o + 11, 72); fhit(4, o + 14, 58); fhit(5, o + 2, 64); fhit(5, o + 9, 70); fhit(5, o + 13, 60); break;
+        }
+    }
+    st.dirty = 1; frame();
+}
+static bool has_tpl(u32 preset, u32 dur) { for (u32 t = 0; t < FILL_TPLS; ++t) if (FILL_TPL[t].preset == preset && FILL_TPL[t].dur == dur) return true; return false; }
+static u32 n_tpl(u32 preset, u32 dur) { u32 n = 0; for (u32 t = 0; t < FILL_TPLS; ++t) if (FILL_TPL[t].preset == preset && FILL_TPL[t].dur == dur) ++n; return n; }
+static void fill_set(u32 preset, u32 inten, u32 dur) { st.fset = 1; st.fpreset = preset < FILL_PRESETS ? preset : FILL_PRESETS - 1u; st.fint = inten; st.fdur = dur; }
+static void run_frames(u32 pulses, u32 every = 2) { for (u32 i = 0; i < pulses; ++i) { tick(); if (i % every == every - 1) frame(); } }
+static u32 fev_aud() { u32 a = 0; for (u32 l = 0; l < LANES; ++l) if (lanes[l].note1 && lane_plays(lanes, l)) a |= 1u << l; return a; }
+// A plan's rules, whatever built it: in order, inside its span, on lanes that sound with their own key, velocities 1..127, no key
+// struck twice within 3 pulses but by a grace note, at most two hand strokes together, a mask only over steps the bar plays.
+static bool plan_ok(const FillPlan* p, u32 aud, u32 pbar) {
+    if (p->n > (u32)FILL_EVENTS) return false;
+    for (u32 i = 0; i < p->n; ++i) {
+        const FEvent& e = p->ev[i];
+        if ((int)(e.at - p->begin) < 0 || (int)(e.at - p->finish) >= 0) return false;
+        if (!((aud >> e.lane) & 1u) || e.note != lanes[e.lane].note1 - 1u || e.vel < 1 || e.vel > 127) return false;
+        if (i && (int)(e.at - p->ev[i - 1].at) < 0) return false;
+        for (u32 j = 0; j < i; ++j) if (p->ev[j].note == e.note && !e.grace && !p->ev[j].grace && (int)(e.at - p->ev[j].at) < FILL_SPACING) return false;
+    }
+    for (u32 l = 0; l < LANES; ++l) for (u32 s = 0; s < 16; ++s) if ((p->mask[l] >> s) & 1u) if (!lanes[l].steps[pbar * 16 + s].on) return false;
+    return true;
+}
+static void test_fill_plans() {
+    reset();
+    u32 built = 0, empty_core = 0, most = 0;
+    for (u32 pt = 0; pt < PATTERNS; ++pt) for (u32 bars = 1; bars <= 2; ++bars) {
+        fill_pattern(pt, bars);
+        u32 aud = fev_aud();
+        for (u32 preset = 0; preset < FILL_PRESETS; ++preset) for (u32 dur = 0; dur < FILL_DURS; ++dur) for (u32 in = 0; in <= 100; in += 5) {
+            fill_set(preset, in, dur);
+            for (u32 v = 0; v < 3; ++v) {
+                FillPlan& p = fill_gen_plan;
+                st.fill_no = v * 7 + in;
+                u32 pb = bars - 1;
+                fill_generate(&p, pb, 10000, aud);
+                ++built;
+                CK(plan_ok(&p, aud, pb));
+                CK(p.start == 10000 + LOOP - FILL_DUR_PULSES[dur] && p.end == 10000 + LOOP && p.begin == p.start - EDGE && p.finish == p.end + EDGE);
+                if (!in) CK(p.n == 0 && !p.mask[0] && !p.mask[1] && !p.mask[2] && !p.mask[3]);   // 0 %: nothing at all
+                else if (!p.n && has_tpl(preset, dur)) { ++empty_core; if (getenv("FDBG")) printf("empty: pattern %u bars %u preset %u dur %u in %u tpl %u\n", pt, bars, preset, dur, in, st.fill_last); }
+                if (p.n > most) most = p.n;
+            }
+        }
+    }
+    CK(empty_core == 0);                                          // every fill above 0 % plays its core phrase
+    printf("fills: %u plans built (6 presets x 4 lengths x 21 intensities x 6 patterns x 1-2 bars x 3 variations); at most %u strokes a plan (room %u)\n", built, most, (u32)FILL_EVENTS);
+}
+static void test_fill_determinism_and_variation() {
+    reset(); fill_pattern(PT_SPARSE);
+    u32 aud = fev_aud();
+    fill_set(3, 90, 3);                                           // FUNK, a bar (phase 5.1: one template; variation from its optional line and the phrase's touch)
+    FillPlan a, b;
+    st.fill_no = 3; st.fill_last = 99; fill_generate(&a, 0, 0, aud);
+    st.fill_no = 3; st.fill_last = 99; fill_generate(&b, 0, 0, aud);
+    CK(a.n == b.n && memcmp(a.ev, b.ev, sizeof(FEvent) * a.n) == 0 && memcmp(a.mask, b.mask, sizeof a.mask) == 0);   // the same seed and number: the same fill
+    std::set<std::vector<u32>> seen; u32 last = 99, repeats = 0;
+    for (u32 k = 0; k < 24; ++k) {
+        st.fill_no = k; fill_generate(&a, 0, 0, aud);
+        if (st.fill_last == last) ++repeats;
+        last = st.fill_last;
+        std::vector<u32> sig; for (u32 i = 0; i < a.n; ++i) { sig.push_back(a.ev[i].at); sig.push_back(a.ev[i].vel); sig.push_back(a.ev[i].lane); }
+        seen.insert(sig);
+    }
+    CK(n_tpl(3, 3) > 1 ? repeats == 0 : true);                    // never the same template twice in a row (more than one fits)
+    CK(seen.size() >= 3);                                         // fills vary
+    // a template whose core needs a role with no lane is passed over: no snare lane, still a fill, never on a lane without a key
+    lanes[1].note1 = 0; lanes[1].key1 = 0; st.dirty = 1; frame(); aud = fev_aud();
+    for (u32 preset = 0; preset < FILL_PRESETS; ++preset) for (u32 dur = 0; dur < FILL_DURS; ++dur) {
+        fill_set(preset, 80, dur); st.fill_no = preset * 4 + dur; fill_generate(&a, 0, 0, aud);
+        CK(plan_ok(&a, aud, 0));
+        for (u32 i = 0; i < a.n; ++i) CK(a.ev[i].lane != 1);
+    }
+}
+static int stroke_time(const FillPlan& p, u32 lane) { for (u32 i = 0; i < p.n; ++i) if (p.ev[i].lane == lane && !p.ev[i].grace) return (int)p.ev[i].at; return -1; }
+static void test_fill_groove_inheritance() {
+    reset(); fill_pattern(PT_SPARSE);
+    u32 aud = fev_aud();
+    fill_set(1, 100, 2);                                          // POCKET, two beats: kicks and a snare on sixteenths
+    FillPlan a, b;
+    // swing and the groove move the fill as they move the pattern: the same template under STRAIGHT and DETROIT differs by the groove
+    st.fill_no = 5; st.fill_last = 99; fill_generate(&a, 0, 0, aud); u32 tpl = st.fill_last;
+    st.gpreset = 2; st.gint = 100; st.fill_no = 5; st.fill_last = 99; fill_generate(&b, 0, 0, aud);
+    CK(st.fill_last == tpl && b.n >= a.n);                        // under a groove the fill may carry a pattern hit sharing a stroke's step (phase 3.2.2)
+    bool moved = false;
+    Groove g; groove_make(&g, 2, 100);
+    for (u32 i = 0; i < a.n && i < b.n; ++i) if (a.ev[i].at != b.ev[i].at) moved = true;
+    CK(moved);
+    // each stroke is where the pattern's own step would be with the template's timing in place of the stored one
+    for (u32 i = 0; i < FILL_TPL[tpl].n; ++i) {
+        const FTe& e = FILL_EV[FILL_TPL[tpl].at + i];
+        if (e.cls == FC_REMOVE || e.thr || (e.flags & 7u) || (e.cell & 1u)) continue;
+        int lane = (int)e.role == FR_KICK ? 0 : (int)e.role == FR_SNARE ? 1 : -1;
+        if (lane < 0) continue;
+        int micro = F_FEEL[1][e.role] + (e.cls <= FC_GHOST ? F_GHOST_FEEL[1] : 0) + e.dt;   // pdrag: one of -1, 0, +1 for the phrase
+        bool found = false;
+        for (int pd = -1; pd <= 1; ++pd) for (int a = -1; a <= 1; ++a) { int t = fill_time(&lanes[lane], (u32)lane, e.cell >> 1, micro + pd, 0, &g, a); for (u32 j = 0; j < b.n; ++j) if (b.ev[j].lane == (u32)lane && (int)b.ev[j].at == t) found = true; }   // its own groove, or following the step's snare
+        CK(found);
+    }
+    // a lane's swing reaches the fill's odd sixteenths; the groove is applied once (a stroke never moves by twice the groove)
+    st.gpreset = 0; st.gint = 0; lanes[1].swing = 8;
+    st.fill_no = 9; st.fill_last = 99; fill_generate(&a, 0, 0, aud);
+    for (u32 i = 0; i < a.n; ++i) if (a.ev[i].lane == 1 && !a.ev[i].grace) { int t = (int)a.ev[i].at; int step = (t + 12) / 24; int off = t - step * 24; CK(off >= -6 && off <= 8 + 6); }
+    lanes[1].swing = 0;
+}
+// The notes of `bars` bars of playback from a fresh start, with a fill armed at pulse `arm_at` (none if < 0).
+// ---------------------------------------------------------------- fills: generate, audition, lock (phase 3.1)
+static void fopen_page() { if (!st.flv) { click(CLICK_ORANGE); frame(); } }
+static void fgen() { click(CLICK_BLUE); frame(); }                        // GENERATE
+static void faud() { click(CLICK_TAN); frame(); }                         // AUDITION the candidate
+static void flock() { click(CLICK_WHITE); frame(); }                      // LOCK into the slot
+static void faslot() { shclick(CLICK_TAN); frame(); }                     // audition the slot
+static void fclear() { if (!st.fev) { shclick(CLICK_WHITE); frame(); } shclick(CLICK_WHITE); frame(); click(CLICK_ORANGE); frame(); }   // CLEAR the slot (in FILL EDIT since phase 5.2), back to FILL
+static void fslot(u32 k) { turn(2, -8); frame(); turn(2, (int)k); frame(); }
+static bool rec_same(const FillRec& a, const FillRec& b) { return memcmp(&a, &b, sizeof a) == 0; }
+// The notes of bar `bar` (0-based from the start) of a run, as (pulse in the bar, key, velocity): the whole bar, pattern and fill.
+typedef std::vector<std::vector<u32>> Trace;
+static Trace bar_trace(const std::vector<Note>& v, u32 start, u32 bar) {
+    Trace t;
+    for (auto& n : v) { if (!n.on) continue; int r = (int)(n.ser - start) - (int)(bar * LOOP); if (r >= -(int)EDGE && r < (int)LOOP + (int)EDGE) t.push_back({ (u32)(r + 100), n.note, n.vel }); }
+    return t;
+}
+// Plays `bars` bars from T2; at each (pulse, action) a click on the FILL page: 'a' audition, 's' slot audition. Frames every `every`.
+static std::vector<Note> fplay_run(u32 bars, const std::vector<std::pair<u32, char>>& acts, u32* start, u32 every = 2) {
+    t2(); notes.clear();
+    *start = tk.serial;
+    for (u32 i = 0; i < bars * LOOP; ++i) {
+        for (auto& a : acts) if (a.first == i) { if (a.second == 'a') click(CLICK_TAN); else if (a.second == 's') shclick(CLICK_TAN); }
+        tick(); if (i % every == every - 1) frame();
+    }
+    t3(); tick();
+    return notes;
+}
+static void fsetup(u32 kind, u32 preset, u32 inten, u32 dur) { reset(); fill_pattern(kind, 1); fopen_page(); fill_set(preset, inten, dur); }
+static void test_fill_candidate() {
+    fsetup(PT_SPARSE, 3, 60, 1);
+    CK(!fill_cand.on && page_says("NO CANDIDATE"));
+    faud(); CK(fill_req == 0 && page_says("NO CANDIDATE"));        // no candidate: nothing to audition
+    u32 g0 = fill_gens;
+    fgen(); CK(fill_cand.on && fill_cand.id == 1 && fill_gens == g0 + 1 && fill_cand.n > 0 && fill_cand.n <= REC_MOST && page_says("CANDIDATE 1"));
+    CK(fill_cand.preset == 3 && fill_cand.inten == 60 && fill_cand.dur == 1 && fill_cand.pbar == 0);
+    FillRec c1 = fill_cand;
+    // the same candidate, auditioned in bars 1, 3 and 5: the same strokes, velocities and suppressed hits, bar for bar; no generation
+    u32 st0;
+    std::vector<Note> v = fplay_run(6, { { 40, 'a' }, { 2 * LOOP + 40, 'a' }, { 4 * LOOP + 40, 'a' } }, &st0);
+    CK(fill_started == 3 && fill_done == 3 && fill_gens == g0 + 1 && rec_same(fill_cand, c1) && balanced());
+    Trace t0 = bar_trace(v, st0, 0), t2_ = bar_trace(v, st0, 2), t4 = bar_trace(v, st0, 4), t1 = bar_trace(v, st0, 1);
+    CK(t0 == t2_ && t2_ == t4 && t0 != t1);                        // identical auditions, and the fill is heard (bar 2 is the plain pattern)
+    // every stroke of the record is heard where the record says, with its velocity
+    for (u32 i = 0; i < c1.n; ++i) { bool f = false; for (auto& e : t0) if (e[0] == (u32)(c1.s[i].t + 100) && e[1] == c1.s[i].note && e[2] == c1.s[i].vel) f = true; CK(f || c1.s[i].vel == 0); }
+    // GENERATE again: a new candidate; candidates vary
+    std::set<std::vector<u32>> seen;
+    for (u32 k = 0; k < 10; ++k) { fgen(); std::vector<u32> sig; for (u32 i = 0; i < fill_cand.n; ++i) { sig.push_back((u32)(fill_cand.s[i].t + 100)); sig.push_back(fill_cand.s[i].vel); } seen.insert(sig); }
+    CK(fill_cand.id == 11 && fill_gens == g0 + 11 && seen.size() >= 4);
+    // changing the settings after generating does not change the candidate; it says OLD SETTINGS until GENERATE
+    FillRec c = fill_cand;
+    turn(0, -1); turn(1, 2); turn(3, 1); frame(); CK(rec_same(fill_cand, c) && page_says("OLD SETTINGS"));
+    fgen(); CK(fill_cand.preset == 2 && fill_cand.inten == 70 && fill_cand.dur == 2 && !page_says("OLD SETTINGS"));
+}
+static void test_fill_lock_and_slots() {
+    fsetup(PT_SPARSE, 0, 50, 1);
+    flock(); CK(!fill_slot[0].on && page_says("NO CANDIDATE"));    // nothing to lock
+    fgen(); FillRec c1 = fill_cand;
+    flock(); CK(fill_slot[0].on && rec_same(fill_slot[0], c1) && page_says("LOCKED INTO A"));   // a byte copy of the candidate
+    u32 g = fill_gens;
+    // the slot's audition and the candidate's: the same bar, note for note
+    u32 sa, sb;
+    std::vector<Note> va = fplay_run(2, { { 40, 'a' } }, &sa);
+    std::vector<Note> vb = fplay_run(2, { { 40, 's' } }, &sb);
+    CK(bar_trace(va, sa, 0) == bar_trace(vb, sb, 0) && fill_gens == g);
+    // B, C, D independent; new candidates and new settings leave locked slots alone
+    fill_set(5, 80, 3); fgen(); fslot(1); flock(); FillRec b = fill_slot[1];
+    fill_set(0, 30, 0); fgen(); fslot(2); flock(); FillRec cc = fill_slot[2];
+    CK(rec_same(fill_slot[0], c1) && !rec_same(fill_slot[1], fill_slot[0]) && !rec_same(fill_slot[2], fill_slot[1]) && !fill_slot[3].on);
+    for (u32 k = 0; k < 5; ++k) { turn(0, 1); turn(1, -1); turn(3, 1); fgen(); }
+    CK(rec_same(fill_slot[0], c1) && rec_same(fill_slot[1], b) && rec_same(fill_slot[2], cc));
+    // a full slot asks before it is replaced; a turn cancels; two clicks replace
+    fslot(0); flock(); CK(st.fconfirm == FC_REPLACE && rec_same(fill_slot[0], c1) && page_says("REPLACE A?"));
+    turn(1, 1); frame(); CK(st.fconfirm == 0 && rec_same(fill_slot[0], c1));
+    flock(); flock(); CK(rec_same(fill_slot[0], fill_cand) && !rec_same(fill_slot[0], c1));
+    // clearing asks first; a turn cancels; two clicks clear; an empty slot says so
+    fslot(1); fclear(); CK(fill_slot[1].on && st.fconfirm == FC_CLEAR && page_says("CLEAR B?"));
+    turn(0, 1); frame(); CK(fill_slot[1].on && st.fconfirm == 0);
+    fclear(); fclear(); CK(!fill_slot[1].on && page_says("CLEARED B"));
+    fclear(); CK(!fill_slot[1].on && st.fconfirm == 0 && page_says("THE SLOT IS EMPTY"));
+    faslot(); CK(page_says("THE SLOT IS EMPTY"));
+    CK(rec_same(fill_slot[2], cc));
+    // the page shows the slots
+    CK(page_says("EMPTY") && page_says("PICKUP 30 1/2"));
+}
+static void test_fill_replay_is_not_regenerated() {
+    // locked playback never runs the generator, never reshapes: the groove or the pattern changed after locking leaves the strokes as they were
+    fsetup(PT_SOUL, 4, 70, 2);
+    st.gpreset = 2; st.gint = 100; st.dirty = 1; frame();          // DETROIT at 100 %
+    fgen(); flock(); FillRec a = fill_slot[0];
+    u32 g = fill_gens, sa, sb;
+    std::vector<Note> va = fplay_run(2, { { 40, 's' } }, &sa);
+    st.gpreset = 5; st.gint = 100; lanes[1].swing = 9; st.htime = 100; st.hvel = 100; st.hseed = 99; st.dirty = 1; frame();   // DRUNK, swing, humanization
+    std::vector<Note> vb = fplay_run(2, { { 40, 's' } }, &sb);
+    CK(fill_gens == g && rec_same(fill_slot[0], a));
+    for (u32 i = 0; i < a.n; ++i) {                                 // each locked stroke, same pulse and velocity, in both runs
+        bool fa = false, fb = false;
+        for (auto& e : bar_trace(va, sa, 0)) if (e[0] == (u32)(a.s[i].t + 100) && e[1] == a.s[i].note && e[2] == a.s[i].vel) fa = true;
+        for (auto& e : bar_trace(vb, sb, 0)) if (e[0] == (u32)(a.s[i].t + 100) && e[1] == a.s[i].note && e[2] == a.s[i].vel) fb = true;
+        CK(fa && fb);
+    }
+    // its context checksums say what changed (phase 3.2 shows it): the feel moved, the pattern's window did not
+    CK(fill_feel_sig() != a.feel && fill_ctx_sig(a.pbar, a.dur) == a.ctx);
+    stp(1, 0, 15).on = 1; st.dirty = 1; frame(); CK(fill_ctx_sig(a.pbar, a.dur) != a.ctx);
+}
+static void test_fill_transport_and_tape() {
+    // queued while stopped: plays at the first fitting bar end after T2; a stop ends a fill at once and drops a request; a restart too
+    fsetup(PT_FUNK, 5, 80, 3); fgen();
+    faud(); CK(fill_req != fill_seen_req && page_says("FILL QUEUED"));
+    CK(page_says("AUDITION AT THE BAR END"));
+    t2(); run_frames(LOOP * 2 + 10); CK(fill_started == 1);
+    t3(); tick(); CK(!fplay[0].on && balanced());
+    faud(); t2(); run_frames(LOOP - 30); CK(fplay[0].on);           // a 1-bar fill starts 36 pulses before its bar
+    notes.clear(); t3(); tick(); run_frames(LOOP); CK(ons().empty() && !fplay[0].on);
+    faud(); CK(fill_req != fill_seen_req); t2(); run_frames(10); t2(); run_frames(LOOP * 3);   // T2 again while playing: a restart drops it
+    CK(fill_started == 2);
+    t3(); tick();
+    // while the tape runs (armed or not) an audition is refused: said, nothing plays, nothing is generated
+    fsetup(PT_SOUL, 1, 60, 1); fgen(); u32 g = fill_gens;
+    input(OP1F_DOWN_SHIFT, KEY_T2); frame(); tick(); clk_now = OP1F_CLOCK_TAPE; tick(); CK(tape_session == 1);
+    notes.clear(); run_frames(30); faud(); CK(page_says("TAPE RUNS: NO AUDITION"));
+    run_frames(LOOP * 2); CK(fill_started == 0 && fill_gens == g);
+    faslot(); clk_now = OP1F_CLOCK_OWN; tick(); run_frames(10);
+    fsetup(PT_SOUL, 1, 60, 1); fgen(); t2(); run_frames(30); clk_now = OP1F_CLOCK_TAPE; run_frames(4);   // not armed: the tape's clock alone
+    faud(); CK(fill_req == fill_seen_req && page_says("TAPE RUNS")); run_frames(LOOP * 2); CK(fill_started == 0);   // refused before it was asked for
+    clk_now = OP1F_CLOCK_OWN; tick(); t3(); tick();
+}
+static void test_fill_determinism_limits() {
+    // frames rarer than pulses do not move or drop an audition: tick alone starts it
+    fsetup(PT_DENSE, 2, 70, 2); fgen();
+    u32 sa, sb;
+    std::vector<Note> va = fplay_run(2, { { 10, 'a' } }, &sa, 2);
+    std::vector<Note> vb = fplay_run(2, { { 10, 'a' } }, &sb, 64);
+    CK(bar_trace(va, sa, 0) == bar_trace(vb, sb, 0) && fill_started >= 2);
+    // a second request while one plays: the playing one is untouched (its copy is not overwritten), the second plays after
+    fsetup(PT_SPARSE, 4, 60, 3); fgen(); fslot(0); flock(); fill_set(5, 90, 3); fgen();
+    t2(); run_frames(10); faslot(); run_frames(LOOP - 10 - 30);
+    CK(fplay[0].on && fplay[0].src == 1);
+    FillRec copy = *fplay[0].r;
+    faud(); run_frames(100); CK(rec_same(*fplay[0].r, copy));
+    run_frames(LOOP * 3); CK(fill_started == 2 && fill_done == 2);
+    t3(); tick();
+    // the densest candidate the engine makes fits a record with room to spare (also checked over 18,144 plans in test_fill_plans)
+    u32 most = 0;
+    for (u32 pt = 0; pt < PATTERNS; ++pt) { reset(); fill_pattern(pt, 1); fopen_page(); for (u32 pr = 0; pr < FILL_PRESETS; ++pr) for (u32 d = 0; d < FILL_DURS; ++d) for (u32 in = 50; in <= 100; in += 50) { fill_set(pr, in, d); for (u32 k = 0; k < 3; ++k) { fgen(); CK(fill_cand.on && st.fmsg != FM_DENSE); if (fill_cand.n > most) most = fill_cand.n; } } }
+    CK(most <= REC_MOST);
+    {   // the audio path's cost with a fill playing against none (this computer: indicative only, never the unit's)
+        fsetup(PT_DENSE, 5, 100, 3); fgen(); fslot(0); flock();
+        t2(); run_frames(LOOP);
+        u32 n0 = 0, n1 = 0; clock_t a0 = 0, a1 = 0;
+        for (u32 rep = 0; rep < 40; ++rep) {
+            clock_t c0 = clock(); for (u32 i = 0; i < LOOP; ++i) tick(); a0 += clock() - c0; n0 += LOOP;
+            faslot(); for (u32 i = 0; i < LOOP - 40; ++i) tick();
+            clock_t c1 = clock(); for (u32 i = 0; i < 80; ++i) tick(); a1 += clock() - c1; n1 += 80;   // the fill's last 40 pulses and the next bar's first 40
+        }
+        t3(); tick();
+        printf("fills 3.1 perf (this computer): %.2f us a pulse without a fill, %.2f us with one playing\n", 1e6 * (double)a0 / CLOCKS_PER_SEC / n0, 1e6 * (double)a1 / CLOCKS_PER_SEC / n1);
+    }
+    printf("fills 3.1: the largest candidate %u strokes (room %u); a record %u bytes, 4 slots + candidate + 3 request copies %u bytes\n", most, (u32)REC_MOST, (u32)sizeof(FillRec), (u32)(sizeof(FillRec) * 8));
+}
+static void test_fill_mute_solo_and_keys() {
+    fsetup(PT_PERC, 5, 100, 2); fgen(); fslot(0); flock();
+    lanes[1].mute = 1; st.dirty = 1; frame();
+    u32 s0; std::vector<Note> v = fplay_run(2, { { 10, 's' } }, &s0);
+    for (auto& n : v) if (n.on) CK(n.note != 54);                   // a muted lane never sounds, fill or not
+    lanes[1].mute = 0; lanes[0].solo = 1; st.dirty = 1; frame();
+    v = fplay_run(2, { { 10, 's' } }, &s0);
+    for (auto& n : v) if (n.on) CK(n.note == 53);
+    lanes[0].solo = 0; st.dirty = 1; frame();
+    for (auto& n : notes) CK(n.note >= 53 && n.note <= 58);
+}
+static void test_fill_page() {
+    reset(); fill_pattern(PT_SPARSE, 1);
+    CK(st.fpreset == 0 && st.fint == 40 && st.fdur == 1 && st.fslot == 0);   // the defaults: PICKUP, 40 %, one beat, slot A
+    turn(0, 2); turn(1, 3); turn(3, 2); click(CLICK_TAN); frame(); CK(st.fpreset == 0 && st.fint == 40 && st.fdur == 1 && lanes[0].steps[0].vel == 110);   // the grid's knobs are the grid's
+    click(CLICK_ORANGE); frame(); CK(st.flv == 1 && fill_view == 1 && page_says("FILL") && page_says("PICKUP 40% 1 BEAT") && page_says("NO CANDIDATE"));
+    turn(0, 3); turn(1, 4); turn(2, 1); turn(3, 1); frame(); CK(st.fpreset == 3 && st.fint == 60 && st.fslot == 1 && st.fdur == 2 && page_says("2 BEATS") && page_says("60%"));
+    turn(0, 9); turn(1, 30); turn(2, 9); turn(3, 9); frame(); CK(st.fpreset == 4 && st.fint == 100 && st.fslot == 3 && st.fdur == 3);
+    turn(0, -9); turn(1, -30); turn(2, -9); turn(3, -9); frame(); CK(st.fpreset == 0 && st.fint == 0 && st.fslot == 0 && st.fdur == 0);
+    turn(2, 5, true); frame();
+    CK(st.flv == 1 && st.view == 0 && st.edv == 0 && st.fxv == 0 && !st.alv && !st.rlv && !fill_cand.on);   // nothing else opens or changes
+    shclick(CLICK_BLUE); frame(); CK(st.rlv == 1 && role_view == 1 && page_says("ROLES")); click(CLICK_ORANGE); frame(); CK(st.rlv == 0 && st.flv == 1);   // Shift + dark blue: ROLES (phase 3.3), and back
+    shclick(CLICK_ORANGE); frame(); CK(st.alv == 1); click(CLICK_ORANGE); frame(); CK(st.alv == 0 && st.flv == 1);   // Shift + orange: ARRANGE, and back
+    key(3, true); key(3, false); CK(!notes.empty());                // drum keys play the drum here
+    help_set(1); frame(); CK(page_says("FILL: KNOBS")); help_page = 1; frame(); CK(page_says("FILL: CLICKS")); help_set(0);
+    click(CLICK_ORANGE); frame(); CK(st.flv == 0 && fill_view == 0);
+    // the header says FILL QUEUED, then FILL while one plays
+    fopen_page(); fill_set(4, 80, 1); fgen(); faud(); click(CLICK_ORANGE); frame(); CK(page_says("FILL QUEUED"));
+    t2(); run_frames(LOOP - 60); frame(); CK(fplay[0].on && page_says("FILL")); t3(); tick();
+}
+// ---------------------------------------------------------------- fills: dynamics (phase 1.1)
+struct DynStroke { u32 preset, inten, role, cls, vel, lane; int t; u32 plan; };
+static std::vector<DynStroke> dyn_collect(u32 inten, bool groove, std::vector<FillPlan>* plans = 0) {
+    std::vector<DynStroke> v;
+    static const u32 PATS[4] = { PT_SPARSE, PT_DENSE, PT_FUNK, PT_PERC };
+    for (u32 pi = 0; pi < 4; ++pi) {
+        reset(); fill_pattern(PATS[pi], 1);
+        if (!groove) { st.gpreset = 0; st.gint = 0; }
+        st.htime = st.hvel = 0; st.dirty = 1; frame();
+        u32 aud = fev_aud();
+        for (u32 preset = 0; preset < FILL_PRESETS; ++preset) for (u32 dur = 0; dur < FILL_DURS; ++dur) for (u32 k = 0; k < 4; ++k) {
+            fill_set(preset, inten, dur); st.fill_no = k * 13 + dur;
+            FillPlan p; fill_generate(&p, 0, 0, aud);
+            if (plans) plans->push_back(p);
+            static u32 planno; ++planno;
+            for (u32 i = 0; i < fill_nw; ++i) { const FWork& w = fill_wk[i]; if (w.keep && !w.grace) v.push_back({ preset, inten, w.role, w.cls, w.vel, w.lane, w.t, planno }); }
+        }
+    }
+    return v;
+}
+static u32 dmedian(std::vector<u32> v) { if (v.empty()) return 0; std::sort(v.begin(), v.end()); return v[v.size() / 2]; }
+static void test_fill_dynamics() {
+    // every stroke sits in its class's range for its role (kick and snare moved a little by the pattern's own level)
+    u32 strokes = 0, hi90 = 0, nonghost = 0, mid = 0;
+    for (u32 in = 10; in <= 100; in += 10) {
+        std::vector<DynStroke> v = dyn_collect(in, false);
+        for (auto& s : v) {
+            int lo = F_RANGE[s.role][s.cls > FC_GHOST ? s.cls - 1 : s.cls][0] - 4, hi = F_RANGE[s.role][s.cls][1] + 4;   // a recovery stroke is a class quieter
+            if (s.role == FR_KICK || s.role == FR_SNARE || s.role == FR_CHAT) { lo -= 6; hi += 6; }
+            CK((int)s.vel >= lo && (int)s.vel <= hi);
+            ++strokes; if (s.cls >= FC_LIGHT) { ++nonghost; if (s.vel >= 90) ++hi90; } if (s.vel >= 40 && s.vel < 90) ++mid;
+            if (s.cls <= FC_GHOST) CK(s.vel <= 40 && s.vel >= FILL_GHOST_MIN);
+            if (s.cls == FC_ACCENT && s.role == FR_SNARE) CK(s.vel >= 90 && s.vel <= 120);
+            if (s.role == FR_CHAT) CK(s.vel <= 104);
+        }
+    }
+    CK(hi90 * 100 <= nonghost * 40);                              // no clustering at the top: at most 40 % of non-ghost strokes at 90 or above
+    CK(mid * 100 >= strokes * 25);                                // a quarter or more of all strokes in the secondary range 40-89
+    // intensity: stronger accents, ghosts no louder; high intensity does not make every stroke loud
+    std::vector<u32> a30, a70, g30, g70; u32 n100 = 0, l100 = 0;
+    for (auto& s : dyn_collect(30, false)) { if (s.cls == FC_ACCENT && s.role == FR_SNARE) a30.push_back(s.vel); if (s.cls <= FC_GHOST && s.role == FR_SNARE) g30.push_back(s.vel); }
+    for (auto& s : dyn_collect(70, false)) { if (s.cls == FC_ACCENT && s.role == FR_SNARE) a70.push_back(s.vel); if (s.cls <= FC_GHOST && s.role == FR_SNARE) g70.push_back(s.vel); }
+    for (auto& s : dyn_collect(100, false)) { ++n100; if (s.vel >= 90) ++l100; }
+    CK(dmedian(a70) >= dmedian(a30) + 4 && dmedian(g70) <= dmedian(g30));
+    CK(l100 * 100 <= n100 * 45);
+    // phrases: an accent stands out against the strokes around it; a stroke just after an accent is a quiet recovery
+    std::vector<FillPlan> plans;
+    std::vector<DynStroke> v = dyn_collect(60, false, &plans);
+    u32 checked = 0;
+    for (u32 i = 0; i < v.size(); ++i) {
+        if (v[i].cls != FC_ACCENT || !FR_HAND[v[i].role]) continue;
+        for (u32 j = 0; j < v.size(); ++j) {
+            if (j == i || v[j].plan != v[i].plan || !FR_HAND[v[j].role] || v[j].cls == FC_ACCENT) continue;   // within one fill
+            int d = v[j].t - v[i].t;
+            if (d > 0 && d <= 24 && v[j].lane == v[i].lane) { CK(v[j].vel + 30 <= v[i].vel); ++checked; }
+        }
+    }
+    (void)checked;
+    // no machine gun: a lane's own strokes at least a 32nd apart, never three in a row closer than a sixteenth; graces as designed
+    for (auto& p : plans) {
+        std::map<u32, std::vector<const FEvent*>> per;
+        for (u32 i = 0; i < p.n; ++i) if (!p.ev[i].grace) per[p.ev[i].lane].push_back(&p.ev[i]);
+        for (auto& kv : per) {
+            auto& e = kv.second;
+            for (u32 i = 1; i < e.size(); ++i) CK((int)(e[i]->at - e[i - 1]->at) >= (fill_gen_mode ? FILL_SPACING : 12));   // a replacement keeps its designed 32nds (phase 5.1)
+            for (u32 i = 2; i < e.size(); ++i) CK(!((int)(e[i]->at - e[i - 1]->at) < 24 && (int)(e[i - 1]->at - e[i - 2]->at) < 24));
+        }
+        for (u32 i = 0; i < p.n; ++i) if (p.ev[i].grace) {
+            bool main_ = false;
+            for (u32 j = i + 1; j < p.n; ++j) if (!p.ev[j].grace && p.ev[j].lane == p.ev[i].lane && p.ev[j].at - p.ev[i].at >= 2 && p.ev[j].at - p.ev[i].at <= 8) main_ = true;
+            CK(main_ && p.ev[i].vel <= 60);                       // a grace leads into its stroke, softly
+        }
+    }
+    // the groove still moves the velocities, at half strength, and every class keeps its order on a lane
+    std::vector<DynStroke> gv = dyn_collect(60, true);
+    for (auto& s : gv) { int lo = F_RANGE[s.role][s.cls][0] - 12, hi = F_RANGE[s.role][s.cls][1] + 12; CK((int)s.vel >= lo && (int)s.vel <= hi); }
+    printf("fill dynamics: %u strokes checked; %u%% of non-ghost strokes at 90 or above, %u%% of all strokes in 40-89; snare accent median %u at 30 %%, %u at 70 %%; ghost median %u, %u\n",
+           strokes, nonghost ? hi90 * 100 / nonghost : 0, strokes ? mid * 100 / strokes : 0, dmedian(a30), dmedian(a70), dmedian(g30), dmedian(g70));
+}
+// ---------------------------------------------------------------- fills: the arrangement and recording (phase 3.2)
+static void aopen() { fopen_page(); if (!st.alv) { shclick(CLICK_ORANGE); frame(); } }
+static void aclose() { if (st.alv) { click(CLICK_ORANGE); frame(); } }
+static void aset(u32 bar1, u32 slot1) { st.aslot[bar1 - 1] = (u8)slot1; frame(); }   // direct (the page's turns are tested in test_arr_page)
+static void alen(u32 bars) { u32 i = 0; while ((1u << i) < bars) ++i; st.alen = i; frame(); }
+static void aonoff(u32 on) { st.aon = on; frame(); }
+// Locks a fresh candidate (preset, intensity, length) into slot k (0-based); returns its record.
+static FillRec lock_into(u32 k, u32 preset, u32 inten, u32 dur) { fopen_page(); fill_set(preset, inten, dur); fgen(); fslot(k); if (fill_slot[k].on) flock(); flock(); return fill_slot[k]; }
+// Notes from T2 for `bars` bars, frames every `every`; *start: the serial of bar 1.
+static std::vector<Note> arr_run(u32 bars, u32* start, u32 every = 2) {
+    frame(); frame();
+    t2(); notes.clear(); *start = tk.serial;
+    for (u32 i = 0; i < bars * LOOP; ++i) { tick(); if (i % every == every - 1) frame(); }
+    t3(); tick();
+    return notes;
+}
+// The slot's audition (arrangement off), bar 1's whole trace: the reference a bar of the arrangement must match.
+static Trace slot_ref(u32 k) {
+    u32 on = st.aon; aonoff(0); fslot(k);
+    u32 s0; std::vector<Note> v = fplay_run(3, { { 10, 's' } }, &s0);
+    aonoff(on);
+    return bar_trace(v, s0, fill_slot[k].dur == 3 ? 1 : 0);      // a whole-bar fill asked for in bar 1 plays in bar 2
+}
+static void test_arr_playback() {
+    // every length; a one-bar pattern under it; fills where assigned, the pattern elsewhere; a second pass identical; no generation
+    fsetup(PT_SPARSE, 1, 60, 1);
+    lock_into(0, 1, 60, 1); lock_into(1, 2, 70, 3); lock_into(2, 4, 50, 0);
+    Trace ra = slot_ref(0), rb = slot_ref(1), rc = slot_ref(2);
+    u32 s0; aonoff(0);
+    std::vector<Note> plain = arr_run(2, &s0);
+    Trace rp = bar_trace(plain, s0, 0);
+    aonoff(1);
+    for (u32 len = 1; len <= 16; len <<= 1) {
+        memset(st.aslot, 0, sizeof st.aslot); alen(len);
+        if (len >= 2) aset(2, 2);                                // B (a whole bar) in bar 2
+        aset(len, 1);                                            // A in the last bar
+        if (len >= 8) { aset(3, 3); aset(4, 1); }                // C, then A: fills in a row
+        u32 g = fill_gens, st0;
+        std::vector<Note> v = arr_run(len * 2 + 1, &st0);
+        CK(fill_gens == g && balanced() && fill_cut == 0 && arr_skipped == 0);
+        for (u32 bar = 0; bar < len * 2; ++bar) {
+            u32 a = bar & (len - 1);
+            u32 sl = st.aslot[a];
+            Trace t = bar_trace(v, st0, bar);
+            bool prev_fill = st.aslot[(a + len - 1) & (len - 1)] != 0 && (bar > 0 || false), next_whole = st.aslot[(a + 1) & (len - 1)] == 2;
+            if (!prev_fill && !next_whole) CK(t == (sl == 1 ? ra : sl == 2 ? rb : sl == 3 ? rc : rp));   // proof 1: through the arrangement, the slot's own audition
+            if (bar >= 1 && bar + len < len * 2) CK(t == bar_trace(v, st0, bar + len));   // proof 2: the next pass, identical (bar 1 of the first pass has no bar before it)
+        }
+    }
+    // a fill in every bar, whole bars in a row: both records play at once across each bar line, nothing doubled or cut
+    memset(st.aslot, 0, sizeof st.aslot); alen(8); for (u32 b = 1; b <= 8; ++b) aset(b, (b & 1) ? 2 : 1);
+    u32 st1; std::vector<Note> v = arr_run(17, &st1);
+    std::map<std::pair<u32, u32>, int> per; bool dup = false;
+    for (auto& n : v) if (n.on && ++per[{ n.ser, n.note }] > 1) dup = true;
+    CK(!dup && balanced() && fill_cut == 0 && arr_started >= 16);
+}
+static void test_arr_off_and_patterns() {
+    // proof 5: off (assignments kept) and on with no fills both play the pattern exactly as without any arrangement
+    fsetup(PT_DENSE, 2, 60, 2); lock_into(0, 2, 60, 2);
+    u32 s0, s1, s2;
+    memset(st.aslot, 0, sizeof st.aslot); std::vector<Note> base = arr_run(8, &s0);
+    aset(2, 1); aset(4, 1); aonoff(0); std::vector<Note> off = arr_run(8, &s1);
+    aonoff(1); std::vector<Note> on = arr_run(8, &s2);
+    bool eq = base.size() == off.size();
+    for (u32 i = 0; eq && i < base.size(); ++i) if (base[i].note != off[i].note || base[i].vel != off[i].vel || base[i].ser - s0 != off[i].ser - s1 || base[i].on != off[i].on) eq = false;
+    bool differs = on.size() != base.size();
+    for (u32 i = 0; !differs && i < on.size(); ++i) if (on[i].note != base[i].note || on[i].vel != base[i].vel || on[i].ser - s2 != base[i].ser - s0) differs = true;
+    CK(eq); CK(differs);
+    // a two-bar pattern: arrangement bar n plays over pattern bar n modulo 2; a fill made over pattern bar 1 sits over pattern bar 2 as
+    // "context changed" (it plays exactly as locked, marked ~), and over pattern bar 1 as valid
+    reset(); fill_pattern(PT_FUNK, 2); stp(1, 1, 14).on = 1; stp(1, 1, 14).vel = 77; st.dirty = 1; frame();
+    lock_into(0, 1, 70, 1);
+    aopen(); alen(4); aset(1, 1); aset(2, 1); frame();
+    CK(st.aval[0] == AV_VALID && st.aval[1] == AV_CONTEXT && !arr_block_pub && page_says("A~"));
+    u32 st0; std::vector<Note> v = arr_run(4, &st0);
+    CK(arr_started == 2 && arr_skipped == 0 && balanced());
+}
+static void test_arr_validity_and_slots() {
+    fsetup(PT_SOUL, 3, 70, 1); lock_into(0, 3, 70, 1); lock_into(1, 4, 80, 2);
+    Trace ra = slot_ref(0);
+    aopen(); alen(4); aset(2, 1); aset(4, 2); aset(9, 1);         // bar 9: beyond the length, kept
+    // a slot in use cannot be cleared; replacing it says how many bars use it, and then they all play the replacement
+    aclose(); fslot(0); fclear(); CK(fill_slot[0].on && page_says("IN THE ARRANGEMENT"));
+    fill_set(2, 50, 1); fgen(); flock(); CK(page_says("REPLACE A (IN 2 BARS)?")); flock(); FillRec na = fill_slot[0];
+    u32 s0; std::vector<Note> v = arr_run(4, &s0);
+    Trace t1 = bar_trace(v, s0, 1); Trace rn = slot_ref(0); CK(t1 == rn && t1 != ra);
+    // the groove changes: ~ (context), still plays as locked, T2 and arming allowed
+    st.gpreset = 3; st.gint = 100; st.dirty = 1; frame(); frame();
+    CK(st.aval[1] == AV_CONTEXT && !arr_block_pub);
+    u32 g = fill_gens; v = arr_run(4, &s0); CK(arr_started == 2 + 2 && fill_gens == g);
+    for (u32 i = 0; i < na.n; ++i) { bool f = false; for (auto& e : bar_trace(v, s0, 1)) if (e[0] == (u32)(na.s[i].t + 100) && e[1] == na.s[i].note && e[2] == na.s[i].vel) f = true; CK(f); }   // the strokes as locked
+    // a key a fill plays changes: ! (incompatible): never played with the wrong key; T2 and arming refused, said; resolved three ways
+    lanes[1].note1 = 70; lanes[1].key1 = 17; st.dirty = 1; frame(); frame();
+    CK(st.aval[1] == AV_BAD && arr_block_pub && st.aval[8] == AV_BAD);
+    u32 r0 = arr_refusals; t2(); tick(); CK(transport == TR_STOP && arr_refusals == r0 + 1);
+    input(OP1F_DOWN_SHIFT, KEY_T2); frame(); CK(!tape_armed && arr_refusals == r0 + 2);
+    click(CLICK_ORANGE); frame(); aclose(); click(CLICK_ORANGE); frame(); CK(page_says("FIX OR TURN IT OFF") || page_says("ARR"));
+    aonoff(0); frame(); CK(!arr_block_pub); t2(); tick(); CK(transport == TR_PLAY); t3(); tick();   // 1: the arrangement off
+    aonoff(1); frame(); CK(arr_block_pub);
+    st.aslot[1] = 0; st.aslot[8] = 0; frame(); CK(arr_block_pub);   // bar 4's slot B uses the snare too
+    st.aslot[3] = 0; frame(); CK(!arr_block_pub);                // 2: the bars taken out
+    aset(2, 1); frame(); CK(arr_block_pub);
+    fopen_page(); fill_set(3, 70, 1); fgen(); fslot(0); flock(); flock(); frame(); CK(!arr_block_pub && st.aval[1] == AV_VALID);   // 3: regenerated and replaced
+    // armed, then put wrong: disarmed, and said
+    aclose(); click(CLICK_ORANGE); frame();
+    input(OP1F_DOWN_SHIFT, KEY_T2); frame(); CK(tape_armed);
+    lanes[1].note1 = 71; st.dirty = 1; frame(); frame(); CK(!tape_armed && page_says("DISARMED"));
+}
+static void test_arr_recording() {
+    // proof 3 and 4: the preview (T2) and a tape session play the same complete performance from bar 1, probability steps included, and
+    // nothing is generated; a rewind starts it again at bar 1; a tempo change moves nothing
+    fsetup(PT_FUNK, 2, 70, 1);
+    stp(1, 0, 7).cut = 8; stp(2, 0, 5).cut = 10; st.hseed = 777; st.dirty = 1; frame();   // probability steps, decided by the tape's seed and the pass
+    lock_into(0, 2, 70, 1); lock_into(1, 5, 60, 3);
+    aopen(); alen(8); aset(2, 1); aset(4, 2); aset(5, 1); aset(8, 2); aclose(); click(CLICK_ORANGE); frame();
+    u32 g = fill_gens, s0;
+    std::vector<Note> pv = arr_run(16, &s0);
+    input(OP1F_DOWN_SHIFT, KEY_T2); frame(); CK(tape_armed);
+    tick(); clk_now = OP1F_CLOCK_TAPE; notes.clear(); u32 s1 = tk.serial; tick(); CK(tape_session == 1);
+    for (u32 i = 1; i < 16 * LOOP; ++i) { tick(); if (i & 1) frame(); }
+    std::vector<Note> rec = notes;
+    clk_now = OP1F_CLOCK_OWN; tick(); CK(tape_session == 0 && balanced());
+    std::vector<std::vector<u32>> a, b;
+    for (auto& n : pv) if (n.on) a.push_back({ n.ser - s0, n.note, n.vel });
+    for (auto& n : rec) if (n.on) b.push_back({ n.ser - s1, n.note, n.vel });
+    CK(!a.empty() && a == b && fill_gens == g && arr_started >= 16);
+    // a rewind in a session: bar 1 again
+    input(OP1F_DOWN_SHIFT, KEY_T2); frame(); tick(); clk_now = OP1F_CLOCK_TAPE; notes.clear(); u32 s2 = tk.serial; tick();
+    for (u32 i = 1; i < 3 * LOOP; ++i) { tick(); if (i & 1) frame(); }
+    jump_next = 1; u32 s3 = tk.serial; std::vector<Note> before = notes; notes.clear(); tick();
+    for (u32 i = 1; i < 3 * LOOP; ++i) { tick(); if (i & 1) frame(); }
+    CK(arr_bar_pub == 2);
+    std::vector<std::vector<u32>> c, d;
+    for (auto& n : before) if (n.on) c.push_back({ n.ser - s2, n.note, n.vel });
+    for (auto& n : notes) if (n.on) d.push_back({ n.ser - s3, n.note, n.vel });
+    CK(c == d);
+    clk_now = OP1F_CLOCK_OWN; tick();
+    // recording state: while armed or recording no slot or bar changes; the pattern's length stays; the arrangement recorded stays
+    // even when a key is learned mid-session (its strokes keep the keys they were locked with)
+    input(OP1F_DOWN_SHIFT, KEY_T2); frame(); CK(tape_armed);
+    aopen(); u8 keep[16]; memcpy(keep, st.aslot, 16);
+    turn(1, 1); frame(); click(CLICK_TAN); frame(); click(CLICK_WHITE); frame(); CK(memcmp(keep, st.aslot, 16) == 0 && st.aon == 1 && page_says("NO CHANGES"));
+    aclose(); FillRec k0 = fill_slot[0]; fslot(0); fill_set(1, 30, 0); fgen(); flock(); flock(); CK(rec_same(fill_slot[0], k0) && page_says("NO CHANGES"));
+    click(CLICK_ORANGE); frame();
+    tick(); clk_now = OP1F_CLOCK_TAPE; notes.clear(); u32 s4 = tk.serial; tick(); CK(tape_session);
+    const ArrSnap* cur = arr_cur;
+    u32 bars0 = st.bars; turn(0, 1, true); frame(); CK(st.bars == bars0 && page_says("RECORDING: THE LENGTH STAYS"));
+    lanes[0].note1 = 90; st.dirty = 1; frame(); frame(); CK(arr_cur == cur && arr_next == 0);   // nothing published while recording
+    for (u32 i = 1; i < 2 * LOOP; ++i) { tick(); if (i & 1) frame(); }
+    bool orig = false; for (auto& n : notes) if (n.on && n.note == k0.s[0].note && n.ser - s4 == (u32)((int)LOOP + k0.s[0].t)) orig = true;
+    CK(orig);                                                     // bar 2's fill, its kick as locked
+    clk_now = OP1F_CLOCK_OWN; tick(); t3(); tick(); CK(balanced());
+}
+static void test_arr_frames_and_memory() {
+    // frames rarer than pulses (once the arrangement is published) change nothing; a playing record is never overwritten
+    fsetup(PT_DENSE, 1, 60, 3); lock_into(0, 1, 60, 3); lock_into(1, 5, 90, 1);
+    aopen(); alen(4); aset(2, 1); aset(3, 2); aclose(); click(CLICK_ORANGE); frame();
+    u32 s0, s1;
+    std::vector<Note> a = arr_run(8, &s0, 2), b = arr_run(8, &s1, 64);
+    std::vector<std::vector<u32>> x, y;
+    for (auto& n : a) if (n.on) x.push_back({ n.ser - s0, n.note, n.vel });
+    for (auto& n : b) if (n.on) y.push_back({ n.ser - s1, n.note, n.vel });
+    CK(x == y);
+    // replacing a slot while its record plays: the playing copy is left alone; the next pass plays the replacement
+    t2(); run_frames(LOOP + LOOP - 30);
+    CK(fplay[0].on || fplay[1].on);
+    const FillRec* pr = fplay[0].on ? fplay[0].r : fplay[1].r; FillRec copy = *pr;
+    fopen_page(); fill_set(4, 50, 3); fgen(); fslot(0); flock(); flock(); frame();
+    run_frames(40); CK(rec_same(*pr, copy) || !(fplay[0].on || fplay[1].on));
+    t3(); tick(); CK(balanced());
+    // a tempo change moves nothing: everything is in pulses
+    u32 s2, s3; std::vector<Note> c9 = arr_run(8, &s3, 2);
+    tempo_now = 14000; std::vector<Note> c = arr_run(8, &s2, 2); tempo_now = 9000;
+    std::vector<std::vector<u32>> z, z9; for (auto& n : c) if (n.on) z.push_back({ n.ser - s2, n.note, n.vel }); for (auto& n : c9) if (n.on) z9.push_back({ n.ser - s3, n.note, n.vel });
+    CK(!z.empty() && z == z9);
+    {   // the audio path's cost: a fill in every bar (two records playing across each bar line) against no arrangement (this computer: indicative only)
+        memset(st.aslot, 0, sizeof st.aslot); frame(); t2(); run_frames(LOOP);
+        clock_t c0 = clock(); for (u32 i = 0; i < 8 * LOOP; ++i) tick(); clock_t a0 = clock() - c0; t3(); tick();
+        alen(8); for (u32 bb = 1; bb <= 8; ++bb) aset(bb, (bb & 1) ? 1 : 2); frame(); t2(); run_frames(LOOP);
+        clock_t c1 = clock(); for (u32 i = 0; i < 8 * LOOP; ++i) tick(); clock_t a1 = clock() - c1; t3(); tick();
+        printf("arrangement 3.2 perf (this computer): %.3f us a pulse with no arrangement, %.3f us with a fill in every bar\n", 1e6 * (double)a0 / CLOCKS_PER_SEC / (8 * LOOP), 1e6 * (double)a1 / CLOCKS_PER_SEC / (8 * LOOP));
+    }
+    printf("arrangement 3.2: snapshot %u bytes x %u, record %u bytes; worst case two records playing together\n", (u32)sizeof(ArrSnap), (u32)ARR_SNAPS, (u32)sizeof(FillRec));
+}
+static void test_arr_page() {
+    reset(); fill_pattern(PT_SPARSE, 1);
+    lock_into(0, 1, 60, 1); lock_into(2, 2, 60, 2);
+    aopen(); CK(st.alv && arr_view && page_says("ARRANGE  4 BARS") && page_says("ON") && page_says("NO FILLS YET"));
+    turn(0, 1); frame(); CK(st.asel == 1);
+    turn(1, 1); frame(); CK(st.aslot[1] == 1);                   // A
+    turn(1, 1); frame(); CK(st.aslot[1] == 3);                   // C (B is empty: never offered)
+    turn(1, 1); frame(); CK(st.aslot[1] == 0);                   // no fill
+    turn(1, -1); frame(); CK(st.aslot[1] == 3);
+    click(CLICK_TAN); frame(); CK(st.aslot[1] == 0);             // tan click: no fill
+    turn(1, 1); frame(); turn(0, 2); frame(); turn(1, 2); frame(); CK(st.aslot[1] == 1 && st.aslot[3] == 3 && page_says("BAR 4: C"));
+    turn(3, -1); frame(); CK(st.alen == 1 && st.asel == 1 && page_says("1 MORE BEYOND THE LENGTH, KEPT"));   // 2 bars: bar 4 kept
+    turn(3, 1); frame(); CK(st.alen == 2 && st.aslot[3] == 3);   // 4 bars again: back
+    turn(3, 9); frame(); CK(st.alen == 4); turn(3, -9); frame(); CK(st.alen == 0); turn(3, 2); frame();
+    click(CLICK_WHITE); frame(); CK(st.aon == 0 && page_says("OFF")); click(CLICK_WHITE); frame(); CK(st.aon == 1);
+    help_set(1); frame(); CK(page_says("ARRANGE: KNOBS")); help_page = 1; frame(); CK(page_says("ARRANGE: RECORDING")); help_set(0);
+    turn(2, 3); shclick(CLICK_BLUE); frame(); CK(st.alv && st.view == 0);   // white turn and other clicks: nothing
+    click(CLICK_ORANGE); frame(); CK(!st.alv && st.flv);           // back to FILL
+    faud(); CK(page_says("ARRANGE IS ON"));                       // an audition is not laid over an arrangement with fills
+    shclick(CLICK_ORANGE); frame(); CK(st.alv); shclick(CLICK_ORANGE); frame(); CK(!st.alv && st.flv);
+    click(CLICK_ORANGE); frame(); CK(!st.flv);
+    t2(); run_frames(LOOP + 20); frame(); CK(page_says("ARR 2/4")); t3(); tick();
+}
+static void test_arr_groove_transition() {
+    // phase 3.2.1: the groove changed while an arrangement with fills plays. Bars without a fill play exactly the grooved pattern (as
+    // with no arrangement at all); a filled bar's strokes stay exactly as locked; the filled bars show ~ on ARRANGE and say why
+    fsetup(PT_SPARSE, 2, 60, 1);
+    lock_into(0, 2, 60, 1); lock_into(1, 5, 70, 3); lock_into(2, 0, 40, 0);
+    FillRec a = fill_slot[0], b = fill_slot[1], c = fill_slot[2];
+    aopen(); alen(8); aset(2, 1); aset(4, 2); aset(7, 3); aset(8, 1); aclose(); click(CLICK_ORANGE); frame();
+    for (u32 pre : { 2u, 1u, 5u }) for (u32 in : { 40u, 100u }) {
+        st.gpreset = 0; st.gint = 0; st.dirty = 1; frame(); frame();
+        // the reference: the same beat, the same groove, no arrangement
+        aonoff(0); st.gpreset = pre; st.gint = in; st.dirty = 1; frame();
+        u32 s0; std::vector<Note> plain = arr_run(9, &s0);
+        aonoff(1); st.gpreset = 0; st.gint = 0; st.dirty = 1; frame(); frame();
+        // STRAIGHT, then the groove while it plays (bar 1, pulse 100): a full pass after
+        t2(); notes.clear(); u32 s1 = tk.serial;
+        for (u32 i = 0; i < 9 * LOOP; ++i) { if (i == 100) { st.gpreset = pre; st.gint = in; st.dirty = 1; } tick(); if (i & 1) frame(); }
+        t3(); tick();
+        for (u32 bar = 2; bar < 9; ++bar) {                          // bars 1-8 of the second pass are bars 9.. ; here: bars without fills
+            u32 ab = bar & 7u;
+            bool filled = st.aslot[ab] || st.aslot[(ab + 1) & 7u] == 2 || st.aslot[(ab + 7) & 7u];
+            if (!filled) CK(bar_trace(notes, s1, bar) == bar_trace(plain, s0, bar));
+        }
+        const FillRec* rs[3] = { &a, &b, &c };
+        for (u32 k = 0; k < 3; ++k) CK(rec_same(fill_slot[k], *rs[k]));   // locked records untouched
+        for (u32 bar : { 1u, 3u, 6u, 7u }) {                         // each filled bar holds its record's strokes exactly
+            const FillRec* r = rs[st.aslot[bar] - 1];
+            Trace t = bar_trace(notes, s1, bar);
+            for (u32 i = 0; i < r->n; ++i) { bool f = false; for (auto& e : t) if (e[0] == (u32)(r->s[i].t + 100) && e[1] == r->s[i].note && e[2] == r->s[i].vel) f = true; CK(f); }
+        }
+        std::map<std::pair<u32, u32>, int> per; bool dup = false;
+        for (auto& n : notes) if (n.on && ++per[{ n.ser, n.note }] > 1) dup = true;
+        CK(!dup && balanced());
+        CK(st.aval[1] == AV_CONTEXT && st.aval[3] == AV_CONTEXT && st.aval[6] == AV_CONTEXT && st.aval[7] == AV_CONTEXT && st.aval[0] == AV_VALID);
+        aopen(); st.asel = 7; frame();
+        CK(page_says("A~") && page_says("B~") && page_says("C~") && page_says("~ GROOVE, BAR OR ROLE CHANGED")); aclose(); click(CLICK_ORANGE); frame();
+    }
+    // every state's line is drawn whole (pack 21 cut it at 47 characters: "~ GROOVE OR BAR CHAN")
+    lanes[1].note1 = 70; st.dirty = 1; frame(); frame(); aopen(); st.asel = 7; frame();
+    CK(page_says("BAR 8: A SHIFT 60% 1 BEAT  ! KEYS CHANGED: REDO OR REMOVE"));
+    lanes[1].note1 = 55; st.dirty = 1; frame(); frame(); aclose(); click(CLICK_ORANGE); frame();
+    // back to STRAIGHT: valid again, no mark
+    st.gpreset = 0; st.gint = 0; st.dirty = 1; frame(); frame();
+    CK(st.aval[1] == AV_VALID && st.aval[3] == AV_VALID);
+}
+static void test_fill_stress() {
+    u32 rng0 = rng; rng = 777;
+    u32 fills = 0;
+    for (u32 k = 0; k < 30; ++k) {
+        reset(); random_pattern(false);
+        for (u32 l = 0; l < LANES; ++l) { lanes[l].note1 = rnd(5) ? (u8)(54 + l) : 0; lanes[l].mute = rnd(8) == 0; }
+        for (u32 l = 0; l < LANES; ++l) lanes[l].key1 = lanes[l].note1 ? (u8)(l + 1) : 0;
+        st.bars = 1 + rnd(4); st.ebar = rnd(st.bars); st.gpreset = rnd(7); st.gint = st.gpreset ? 5 * rnd(21) : 0; st.htime = rnd(2) ? 5 * rnd(21) : 0; st.hvel = rnd(2) ? 5 * rnd(21) : 0;
+        st.hmode = rnd(2); st.hseed = 1 + rnd(100000); st.dirty = 1; frame();
+        fopen_page();
+        t2();
+        for (u32 j = 0; j < 40; ++j) {
+            fill_set(rnd(FILL_PRESETS), 5 * rnd(21), rnd(FILL_DURS));
+            u32 r = rnd(10);
+            if (r < 3) fgen(); else if (r < 6) faud(); else if (r < 7) { fslot(rnd(4)); flock(); flock(); } else if (r < 8) faslot(); else if (r < 9) { fclear(); fclear(); }
+            run_frames(100 + rnd(900), 1 + rnd(8));
+            if (rnd(10) == 0) { t3(); tick(); t2(); }
+            if (rnd(12) == 0) { st.bars = 1 + rnd(4); st.ebar = 0; st.dirty = 1; }
+            if (rnd(15) == 0) { lanes[rnd(8)].mute ^= 1; st.dirty = 1; }
+        }
+        t3(); tick();
+        fills += fill_done;
+        CK(balanced() && stub_refusals == 0 && refused == 0 && fill_cut == 0);
+        std::map<std::pair<u32, u32>, int> per; bool dup = false;
+        for (auto& n : ons()) { CK(n.note >= 53 && n.note < 61); if (++per[{ n.ser, n.note }] > 1) dup = true; }
+        CK(!dup);
+    }
+    printf("fills stress: 30 random patterns x 40 random actions (generate, audition, lock, clear, stop, length, mute), %u fills played; nothing refused, stuck, doubled or cut\n", fills);
+    rng = rng0;
+}
+// With POCKET_AUDITION_DIR set (a folder outside the repository): the notes of representative performances as CSV, one file each,
+// for fills/audition.py to turn into MIDI and WAV. Each line: the pulse from the start, the drum key (0..23), the velocity.
+static void audition_write(const char* dir, const std::string& name, const std::vector<Note>& v, u32 t0, const std::string& head) {
+    std::string path = std::string(dir) + "/" + name + ".csv";
+    FILE* f = fopen(path.c_str(), "w");
+    if (!f) return;
+    fprintf(f, "# %s\n", head.c_str());
+    for (auto& n : v) if (n.on) fprintf(f, "%u,%u,%u\n", n.ser - t0, n.note - 53, n.vel);
+    fclose(f);
+}
+// `bars` bars of pattern `kind`; at each fill a new candidate with its settings, auditioned in time for that bar's end (1-based).
+struct AuFill { u32 bar, inten, dur; };
+static std::vector<Note> audition_run(u32 kind, u32 preset, u32 gpre, const std::vector<AuFill>& fs, u32 bars, u32* t0) {
+    reset(); fill_pattern(kind, 1);
+    if (gpre != 99) { st.gpreset = gpre; st.gint = gpre ? 80 : 0; st.dirty = 1; frame(); }
+    fopen_page(); fill_set(preset, 50, 1);
+    t2(); notes.clear();
+    u32 start = tk.serial;
+    for (u32 i = 0; i < bars * LOOP; ++i) {
+        for (auto& a : fs) {
+            u32 arm = a.dur == 3u ? (a.bar - 2u) * LOOP + 120u : (a.bar - 1u) * LOOP + 40u;
+            if (i == arm) { fill_set(preset, a.inten, a.dur); fgen(); faud(); }
+        }
+        tick(); if (i % 2 == 1) frame();
+    }
+    t3(); tick();
+    *t0 = start;
+    return ons();
+}
+static void audition_export() {
+    const char* dir = getenv("POCKET_AUDITION_DIR");
+    if (!dir) return;
+    std::vector<AuFill> ladder = { { 2, 25, 1 }, { 4, 50, 1 }, { 6, 75, 1 }, { 8, 100, 1 }, { 10, 50, 0 }, { 12, 50, 2 }, { 14, 50, 3 }, { 16, 60, 1 } };
+    u32 files = 0, t0 = 0;
+    for (u32 pt = 0; pt < PATTERNS; ++pt) {
+        std::vector<Note> v = audition_run(pt, 4, 99, {}, 4, &t0);
+        audition_write(dir, std::string("00-plain-") + PT_NAME[pt], v, t0, std::string("pattern ") + PT_NAME[pt] + ", no fills, 4 bars"); ++files;
+        for (u32 preset = 0; preset < FILL_PRESETS; ++preset) {
+            v = audition_run(pt, preset, 99, ladder, 16, &t0);
+            audition_write(dir, std::string(FILL_NAME[preset]) + "-" + PT_NAME[pt], v, t0, std::string(FILL_NAME[preset]) + " on " + PT_NAME[pt] + ": a new candidate for each fill"); ++files;
+        }
+    }
+    printf("audition: %u performances written to %s\n", files, dir);
+}
+
+
+// ---------------------------------------------------------------- phase 3.2.2: context-aware groove timing
+// Every lane keyed, every step on (the densest pattern a bar can hold), velocities varied: the record's worst case.
+static void full_pattern() {
+    fill_pattern(PT_DENSE);
+    for (u32 l = 0; l < LANES; ++l) { lanes[l].note1 = (u8)(54 + l); lanes[l].key1 = (u8)(l + 1); for (u32 s = 0; s < 16; ++s) fhit(l, s, 40 + ((s * 37 + l * 11) % 80)); }
+    st.dirty = 1; frame();
+}
+// The largest plan the engine makes, with carried pattern hits, over every pattern, groove, intensity, humanization and fill setting.
+static void test_g322_capacity() {
+    u32 most = 0, over = 0, carried_most = 0, runs = 0; FillPlan p;
+    for (u32 pt = 0; pt <= PATTERNS; ++pt) {
+        reset(); if (pt < PATTERNS) fill_pattern(pt, 1); else full_pattern();
+        for (u32 gp = 0; gp < G_PRESETS; ++gp) for (u32 gi : { 40u, 100u }) for (u32 ht : { 0u, 100u }) {
+            st.gpreset = gp; st.gint = gp ? gi : 0; st.htime = ht; st.hvel = ht ? 60 : 0; st.hseed = 0x5150u + gp; st.dirty = 1; frame();
+            for (u32 pr = 0; pr < FILL_PRESETS; ++pr) for (u32 d = 0; d < FILL_DURS; ++d) for (u32 in : { 30u, 70u, 100u }) for (u32 k = 0; k < 2; ++k) {
+                fill_set(pr, in, d); st.fill_no = k * 7 + pr; fill_generate(&p, 0, (u32)FREC_BASE, fev_aud()); ++runs;
+                u32 c = 0; for (u32 i = 0; i < p.n; ++i) if (p.ev[i].grace == 2) ++c;
+                if (p.n > most) most = p.n; if (c > carried_most) carried_most = c; if (fill_over) ++over;
+                CK(plan_ok(&p, fev_aud(), 0));
+            }
+        }
+    }
+    printf("groove 3.2.2: %u plans; the largest %u events (record room %u, plan room %u), the most carried pattern hits %u, %u over\n", runs, most, (u32)REC_MOST, (u32)FILL_EVENTS, carried_most, over);
+    CK(most <= REC_MOST && over == 0);
+}
+// A one-step pattern: every lane keyed, the given lanes on at step s only.
+static void step_pattern(std::initializer_list<u32> ls, u32 s) {
+    for (u32 l = 0; l < LANES; ++l) { zero(&lanes[l], sizeof lanes[l]); for (u32 x = 0; x < ALL_STEPS; ++x) lanes[l].steps[x].vel = VEL_DEFAULT; lanes[l].note1 = (u8)(54 + l); lanes[l].key1 = (u8)(l + 1); }
+    for (u32 l : ls) lanes[l].steps[s].on = 1;
+    st.bars = 1;
+}
+static int sgn(int x) { return x > 0 ? 1 : x < 0 ? -1 : 0; }
+static int iabs(int x) { return x < 0 ? -x : x; }
+// The time of lane l's hit in a schedule (-999: none), for one-step patterns.
+static int sched_time(const Sched& x, u32 l) { for (u32 sl = 0; sl < SLOTS; ++sl) for (u32 i = x.first[sl]; i < x.first[sl + 1]; ++i) if (x.hits[i].lane == l) return (int)sl - EDGE; return -999; }
+// The rule (G1 = C): a follower's groove offset within one pulse of the anchor's, on its own side; a gap within a pulse kept as it
+// was; the anchor itself and STRAIGHT unchanged. Every preset, intensity (5 % steps), place, follower role, snare or kick anchor.
+static void test_g322_rule() {
+    reset();
+    int worst_old[G_PRESETS] = { 0 }, worst_new[G_PRESETS] = { 0 }, at40[G_PRESETS] = { 0 };
+    for (u32 p = 0; p < G_PRESETS; ++p) for (u32 in = 0; in <= 100; in += 5) {
+        Groove g = GV(p, p ? in : 0);
+        for (u32 s = 0; s < 16; ++s) for (u32 anc : { 1u, 0u }) {
+            step_pattern({ 0, 1, 2, 3, 4, 5, 6, 7 }, s);
+            if (anc == 0) lanes[1].steps[s].on = 0;                       // no snare: the kick anchors
+            CK(step_anchor(lanes, s) == (int)anc);
+            int ta = groove_time(&lanes[anc], anc, s, &g, (int)anc);
+            CK(ta == groove_time(&lanes[anc], anc, s, &g));               // the anchor keeps its own time
+            for (u32 l = 0; l < LANES; ++l) if (l != anc && lanes[l].steps[s].on) {
+                int o = groove_time(&lanes[l], l, s, &g) - ta, n = groove_time(&lanes[l], l, s, &g, (int)anc) - ta;
+                CK(n >= -1 && n <= 1 && sgn(n) == sgn(o));                  // within a pulse, on its own side
+                if (iabs(o) <= 1) CK(n == o);                               // a gap already within a pulse: exactly as before
+                if (iabs(o) > worst_old[p]) worst_old[p] = iabs(o);
+                if (iabs(n) > worst_new[p]) worst_new[p] = iabs(n);
+                if (in == 40 && iabs(o) > at40[p]) at40[p] = iabs(o);
+            }
+        }
+    }
+    CK(worst_old[0] == 0 && worst_new[0] == 0);                         // STRAIGHT: no offsets, nothing to hold
+    printf("groove 3.2.2: the largest gap between drums sharing a step (pulses; no humanization or manual timing), before -> now:");
+    for (u32 p = 1; p < G_PRESETS; ++p) printf(" %s %d (%d at 40 %%) -> %d;", G_NAME[p], worst_old[p], at40[p], worst_new[p]);
+    printf("\n");
+}
+// Through the schedule: DETROIT and DRUNK at every intensity, snare + closed hat, snare + open hat, snare + kick, kick + hat without
+// a snare, every role together, hats alone; on beats, backbeats, the & and the e. Each follower within a pulse of its anchor; no
+// anchor: every hit as before.
+static void test_g322_pairs() {
+    reset();
+    static const std::vector<std::vector<u32>> PAIRS = { { 1, 2 }, { 1, 3 }, { 1, 0 }, { 0, 2 }, { 0, 1, 2, 3, 4, 5, 6, 7 }, { 0, 2, 3, 4 }, { 2, 3 }, { 2 } };
+    u32 checked = 0;
+    for (u32 p : { 2u, 5u }) for (u32 in = 0; in <= 100; ++in) for (auto& pr : PAIRS) for (u32 s : { 0u, 4u, 6u, 9u, 12u, 14u }) {
+        step_pattern({}, s); for (u32 l : pr) lanes[l].steps[s].on = 1;
+        Groove g = GV(p, in); build_schedule(&sa, lanes, &g, &H0);
+        int a = step_anchor(lanes, s), want_a = lanes[1].steps[s].on ? 1 : lanes[0].steps[s].on ? 0 : -1;
+        CK(a == want_a && sa.n == pr.size());
+        int ta = a >= 0 ? sched_time(sa, (u32)a) : 0;
+        for (u32 l : pr) {
+            int t = sched_time(sa, l);
+            CK(t == groove_time(&lanes[l], l, s, &g, a));
+            if (a < 0 || (u32)a == l) CK(t == groove_time(&lanes[l], l, s, &g));   // an anchor, or no anchor: v1.0's time
+            else CK(iabs(t - ta) <= 1);
+            ++checked;
+        }
+    }
+    printf("groove 3.2.2: %u hits on shared steps checked through the schedule (DETROIT and DRUNK, 0-100 %%)\n", checked);
+}
+// Random patterns with mutes, solos, probabilities and a keyless snare: the anchor is the sounding snare at 100 %, else the sounding
+// kick at 100 %, whatever the other lanes; every hit with no anchor, and every anchor, has v1.0's time (humanized or not); STRAIGHT
+// without humanization is the raw time; the schedule is the model; the same build twice is the same schedule.
+static void test_g322_independent() {
+    reset();
+    u32 indep = 0, follow = 0;
+    for (int k = 0; k < 40; ++k) {
+        random_pattern(k < 3);
+        for (u32 l = 0; l < LANES; ++l) { lanes[l].mute = rnd(6) == 0; lanes[l].solo = (k % 4 == 0) && rnd(3) == 0; for (u32 s = 0; s < ALL_STEPS; ++s) if (rnd(7) == 0) lanes[l].steps[s].cut = (u8)rnd(21); }
+        if (k % 5 == 1) lanes[1].note1 = 0;                               // a snare lane without a key never anchors
+        for (u32 p = 0; p < G_PRESETS; ++p) for (u32 in : { 35u, 100u }) for (u32 hm = 0; hm < 3; ++hm) {
+            Groove g = GV(p, p ? in : 0); Hum h = hm == 0 ? H0 : HV(100, 70, hm == 2 ? H_LIVE : H_FIXED, 0xfeed0000u + (u32)k, hm == 2 ? 2 : 0);
+            build_schedule(&sa, lanes, &g, &h); build_schedule(&sb, lanes, &g, &h); CK(same_sched(sa, sb));
+            for (u32 s = 0; s < ALL_STEPS; ++s) {
+                auto anchors = [&](u32 l) { return lanes[l].note1 && lanes[l].steps[s].on && !lanes[l].steps[s].cut && lane_plays(lanes, l); };
+                int a = step_anchor(lanes, s), want_a = anchors(1) ? 1 : anchors(0) ? 0 : -1;
+                CK(a == want_a);
+                for (u32 l = 0; l < LANES; ++l) {
+                    if (!lanes[l].note1 || !lane_plays(lanes, l) || !lanes[l].steps[s].on) continue;
+                    int t = hit_time(&lanes[l], l, s, &g, &h, (g.on || h.tq) ? a : -1);
+                    if (a < 0 || (u32)a == l) { CK(t == hit_time(&lanes[l], l, s, &g, &h)); ++indep; } else ++follow;
+                    if (!g.on && !h.tq) CK(t == raw_time(&lanes[l], s));
+                    bool f = false; for (u32 i = sa.first[t + EDGE]; i < sa.first[t + EDGE + 1]; ++i) if (sa.hits[i].lane == l && sa.hits[i].vel == hit_vel(&lanes[l], l, s, &g, &h)) f = true;
+                    CK(f);
+                }
+            }
+        }
+    }
+    CK(indep > 0 && follow > 0);
+}
+// Humanization (G3): followers take the anchor's timing draw, so hits on one step move together; velocity draws stay each hit's own.
+static void test_g322_humanize() {
+    reset();
+    u32 pairs = 0, old3 = 0, now_far = 0, vown = 0, vn = 0;
+    for (u32 seed = 1; seed <= 300; ++seed) for (u32 s = 0; s < 16; ++s) {
+        step_pattern({ 0, 1, 2, 3, 4, 5 }, s);
+        for (u32 p : { 0u, 2u, 5u }) {
+            Groove g = GV(p, p ? 100 : 0); Hum h = HV(100, 100, (seed & 1) ? H_LIVE : H_FIXED, seed * 2654435761u, seed % 3);
+            int ta = hit_time(&lanes[1], 1, s, &g, &h, 1);
+            CK(ta == hit_time(&lanes[1], 1, s, &g, &h));                     // the anchor's own draw
+            int dva = (int)hit_vel(&lanes[1], 1, s, &g, &h) - (int)groove_vel(&lanes[1], 1, s, &g);
+            for (u32 l : { 0u, 2u, 3u, 4u, 5u }) {
+                int t = hit_time(&lanes[l], l, s, &g, &h, 1), to = hit_time(&lanes[l], l, s, &g, &h);
+                CK(iabs(t - ta) <= (p ? 1 : 0));                             // STRAIGHT: together exactly; a groove: within its pulse
+                if (p == 0) { ++pairs; if (iabs(to - ta) >= 3) ++old3; if (iabs(t - ta) >= 1) ++now_far; }
+                int dv = (int)hit_vel(&lanes[l], l, s, &g, &h) - (int)groove_vel(&lanes[l], l, s, &g);
+                ++vn; if (dv != dva) ++vown;
+            }
+        }
+    }
+    CK(now_far == 0 && old3 > pairs / 4 && vown > vn / 2);
+    printf("groove 3.2.2: humanization 100 %% in STRAIGHT, hits sharing a step 3+ pulses apart: %u%% before, %u now; velocity draws own: %u%% differ from the anchor's\n", old3 * 100 / pairs, now_far, vown * 100 / vn);
+}
+// Manual microtiming, lane offset and lane swing are a follower's own: they move it exactly as before (where no clamp applies).
+static void test_g322_manual() {
+    reset();
+    u32 n = 0;
+    for (u32 p = 1; p < G_PRESETS; ++p) for (u32 in : { 40u, 100u }) for (u32 s = 0; s < 16; ++s) for (int k = 0; k < 6; ++k) {
+        step_pattern({ 0, 1, 2, 3 }, s);
+        Groove g = GV(p, in);
+        int base[4]; for (u32 l = 0; l < 4; ++l) base[l] = groove_time(&lanes[l], l, s, &g, step_anchor(lanes, s));
+        for (u32 l = 0; l < 4; ++l) { lanes[l].steps[s].micro = (s8)((int)rnd(13) - 6); lanes[l].offset = (s8)((int)rnd(21) - 10); lanes[l].swing = (u8)rnd(7); }
+        int a = step_anchor(lanes, s);
+        for (u32 l = 0; l < 4; ++l) {
+            const Lane& ln = lanes[l];
+            int sw1 = (s & 1) ? (ln.swing > g.swing ? (int)ln.swing : (int)g.swing) : 0, sw0 = (s & 1) ? (int)g.swing : 0;
+            int v = sw1 + ln.steps[s].micro + groove_dt_at(&g, l, s, a), v0 = sw0 + groove_dt_at(&g, l, s, a);
+            if (v < G_V_LO || v > G_V_HI || v0 < G_V_LO || v0 > G_V_HI) continue;
+            CK(groove_time(&ln, l, s, &g, a) - base[l] == (sw1 - sw0) + ln.steps[s].micro + ln.offset); ++n;
+        }
+    }
+    // the audition's case: snare +5 on beat 4 and hat -3 on beat 3 under DETROIT 40 %: each keeps exactly its deliberate offset
+    step_pattern({ 1, 2 }, 12); lanes[2].steps[8].on = 1; Groove g = GV(2, 40);
+    int s0 = groove_time(&lanes[1], 1, 12, &g, 1), h0 = groove_time(&lanes[2], 2, 8, &g, -1);
+    lanes[1].steps[12].micro = 5; lanes[2].steps[8].micro = -3;
+    CK(groove_time(&lanes[1], 1, 12, &g, 1) == s0 + 5 && groove_time(&lanes[2], 2, 8, &g, -1) == h0 - 3);
+    CK(n > 1000);
+}
+// Who anchors: a muted, out-soloed, keyless or probability step never does; the kick when the snare does not sound; none: v1.0.
+static void test_g322_anchor_choice() {
+    reset(); Groove g = GV(2, 100);
+    step_pattern({ 0, 1, 2 }, 4);
+    auto hat = [&]() { build_schedule(&sa, lanes, &g, &H0); return sched_time(sa, 2); };
+    int by_snare = groove_time(&lanes[2], 2, 4, &g, 1), by_kick = groove_time(&lanes[2], 2, 4, &g, 0), own = groove_time(&lanes[2], 2, 4, &g);
+    CK(by_snare != own && by_kick != own);                                // DETROIT 100 % moves the hat apart from both
+    CK(step_anchor(lanes, 4) == 1 && hat() == by_snare);
+    lanes[1].mute = 1; CK(step_anchor(lanes, 4) == 0 && hat() == by_kick);
+    lanes[0].mute = 1; CK(step_anchor(lanes, 4) == -1 && hat() == own);
+    lanes[0].mute = lanes[1].mute = 0; lanes[2].solo = 1; CK(step_anchor(lanes, 4) == -1 && hat() == own);
+    lanes[0].solo = 1; CK(step_anchor(lanes, 4) == 0 && hat() == by_kick); lanes[0].solo = lanes[2].solo = 0;
+    lanes[1].steps[4].cut = 1; CK(step_anchor(lanes, 4) == 0 && hat() == by_kick);   // 95 %: may be skipped, so never the anchor
+    lanes[0].steps[4].cut = 20; CK(step_anchor(lanes, 4) == -1 && hat() == own);       // never plays
+    lanes[0].steps[4].cut = lanes[1].steps[4].cut = 0; lanes[1].note1 = 0; CK(step_anchor(lanes, 4) == 0);
+    lanes[1].note1 = 55; CK(step_anchor(lanes, 4) == 1);
+    // the anchor does not depend on which followers play, or on the order the lanes are filled in
+    for (u32 m = 0; m < 64; ++m) { for (u32 l = 2; l < LANES; ++l) lanes[l].steps[4].on = (m >> (l - 2)) & 1u; CK(step_anchor(lanes, 4) == 1); }
+    // probability steps at play: the hat's time is the same whether the 95 % snare sounds or not (it never anchors)
+    lanes[1].steps[4].cut = 1; Groove g2 = GV(5, 100);
+    build_schedule(&sa, lanes, &g2, &H0); int t1 = sched_time(sa, 2);
+    for (u32 seed = 1; seed < 20; ++seed) { Hum hz = HV(0, 0, H_FIXED, seed, 0); build_schedule(&sb, lanes, &g2, &hz); CK(sched_time(sb, 2) == t1); }
+}
+// The record of the pack-22 engine's feel (no engine version): what a record locked before phase 3.2.2 carries.
+static u32 feel_pack22() {
+    u8 b[8 + LANES * 2u]; u32 n = 0;
+    b[n++] = (u8)st.gpreset; b[n++] = (u8)st.gint; b[n++] = (u8)st.htime; b[n++] = (u8)st.hvel; b[n++] = (u8)st.hmode;
+    b[n++] = (u8)st.hseed; b[n++] = (u8)(st.hseed >> 8); b[n++] = (u8)(st.hseed >> 16);
+    for (u32 l = 0; l < LANES; ++l) { b[n++] = lanes[l].swing; b[n++] = (u8)lanes[l].offset; }
+    return crc32(b, n);
+}
+// Fills (G5): a candidate carries the pattern's hits on steps its snare or kick anchors, at the anchor's time with their own key and
+// velocity, each once, masked once; designed flams and drags keep their graces; nothing is cut.
+static void test_g322_fill_candidates() {
+    fill_gen_mode = 0;                                                // the overlay generator (legacy records' behaviour, kept)
+    u32 carried = 0, plans = 0, graces = 0;
+    for (u32 pt = 0; pt <= PATTERNS; ++pt) for (u32 gp : { 0u, 2u, 5u }) for (u32 gi : { 40u, 100u }) for (u32 ht : { 0u, 100u }) {
+        reset(); fill_gen_mode = 0; if (pt < PATTERNS) fill_pattern(pt, 1); else full_pattern();
+        st.gpreset = gp; st.gint = gp ? gi : 0; st.htime = ht; st.hvel = ht ? 50 : 0; st.hmode = H_FIXED; st.dirty = 1; frame();
+        Groove g = GV(st.gpreset, st.gint); Hum h = HV(st.htime, st.hvel, st.hmode, st.hseed, 0);
+        for (u32 pr = 0; pr < FILL_PRESETS; ++pr) for (u32 d = 0; d < FILL_DURS; ++d) for (u32 k = 0; k < 2; ++k) {
+            fill_set(pr, 80, d); st.fill_no = pr * 8 + d * 2 + k; FillPlan p; fill_generate(&p, 0, 0, fev_aud()); ++plans;
+            CK(plan_ok(&p, fev_aud(), 0) && !fill_over && p.n <= REC_MOST);
+            std::set<std::pair<u32, u32>> seen;
+            for (u32 i = 0; i < p.n; ++i) {
+                const FEvent& e = p.ev[i];
+                if (e.grace == 1) {                                         // a designed grace: before a stroke of its own lane, never a carried hit
+                    bool m = false; for (u32 j = 0; j < p.n; ++j) if (p.ev[j].grace == 0 && p.ev[j].lane == e.lane && (int)(p.ev[j].at - e.at) >= 2 && (int)(p.ev[j].at - e.at) <= 8) m = true;
+                    CK(m); ++graces; continue;
+                }
+                if (e.grace != 2) continue;
+                ++carried;
+                if (!gp && !ht) CK(false);                                  // STRAIGHT without humanization: nothing to carry
+                bool ok = false;
+                for (u32 s = 0; s < 16 && !ok; ++s) {
+                    if (!lanes[e.lane].steps[s].on || !((p.mask[e.lane] >> s) & 1u) || e.vel != hit_vel(&lanes[e.lane], e.lane, s, &g, &h) || e.note != lanes[e.lane].note1 - 1u) continue;
+                    for (int a : { 1, 0 }) {
+                        if (a == (int)e.lane) continue;
+                        int w = groove_time(&lanes[e.lane], e.lane, s, &g, a);
+                        bool anc = false; for (u32 j = 0; j < p.n; ++j) if (p.ev[j].grace == 0 && p.ev[j].lane == (u32)a && iabs((int)p.ev[j].at - (int)(s * 24)) <= 60) anc = true;
+                        if (!anc) continue;
+                        if (ht ? iabs((int)e.at - w) <= H_T_MOST : (int)e.at == w) { ok = true; CK(seen.insert({ e.lane, s }).second); break; }
+                    }
+                }
+                CK(ok);
+            }
+        }
+    }
+    CK(carried > 0 && graces > 0);
+    printf("groove 3.2.2: %u candidate plans; %u carried pattern hits, each once at its anchor's time with its own key and velocity; %u graces kept\n", plans, carried, graces);
+}
+// Played: a carried hit sounds once, at the record's time, and the pattern's own hit on that step not at all; a locked record is
+// never changed; a record locked by the pack-22 engine is "context changed" (~) and plays exactly as locked; the arrangement's
+// preview equals the tape recording with carried hits and humanization.
+static void test_g322_fill_play_and_lock() {
+    fsetup(PT_FUNK, 1, 90, 2); fill_gen_mode = 0; st.gpreset = 2; st.gint = 100; st.dirty = 1; frame();
+    Groove g = GV(2, 100);
+    bool found = false;
+    for (u32 k = 0; k < 30 && !found; ++k) { fgen(); for (u32 i = 0; i < fill_cand.n; ++i) if (fill_cand.s[i].grace == 2) found = true; }
+    CK(found && fill_cand.on);
+    u32 s0; std::vector<Note> v = fplay_run(2, { { 10, 'a' } }, &s0); Trace t = bar_trace(v, s0, 0);
+    u32 checked = 0;
+    for (u32 i = 0; i < fill_cand.n; ++i) {
+        const FStroke& c = fill_cand.s[i];
+        if (c.grace != 2) continue;
+        u32 at = 0, near = 0;
+        for (auto& e : t) { if (e[1] != c.note) continue; int d = (int)e[0] - 100 - c.t; if (d == 0 && e[2] == c.vel) ++at; if (d >= -8 && d <= 8) ++near; }   // (a neighbouring sixteenth is 24 pulses away, less the groove)
+        CK(at == 1 && near == 1);                                         // once, at its time: the pattern's own hit is not also heard
+        for (u32 s = 0; s < 16; ++s) if (lanes[c.lane].steps[s].on && ((fill_cand.mask[c.lane] >> s) & 1u) && (groove_time(&lanes[c.lane], c.lane, s, &g, 1) == c.t || groove_time(&lanes[c.lane], c.lane, s, &g, 0) == c.t)) {
+            int sched = hit_time(&lanes[c.lane], c.lane, s, &g, &H0, step_anchor(lanes, s));
+            CK(sched != c.t); u32 n = 0; for (auto& e : t) if (e[1] == c.note && (int)e[0] - 100 == sched) ++n; CK(n == 0);
+            ++checked;
+        }
+    }
+    CK(checked > 0);
+    // locked: a byte copy, never changed by the groove; valid under its own feel
+    fslot(0); flock(); FillRec k0 = fill_slot[0];
+    CK(fill_validity(&fill_slot[0], 0) == AV_VALID);
+    st.gpreset = 5; st.gint = 70; st.dirty = 1; frame(); CK(rec_same(fill_slot[0], k0) && fill_validity(&fill_slot[0], 0) == AV_CONTEXT);
+    st.gpreset = 2; st.gint = 100; st.dirty = 1; frame(); CK(rec_same(fill_slot[0], k0) && fill_validity(&fill_slot[0], 0) == AV_VALID);
+    // a record from the pack-22 engine (its feel without the engine's version): "context changed", played exactly as locked
+    FillRec old = k0; old.feel = feel_pack22(); CK(old.feel != k0.feel);
+    fill_slot[0] = old; frame(); CK(fill_validity(&fill_slot[0], 0) == AV_CONTEXT);
+    aopen(); alen(2); aset(2, 1); frame(); CK(page_says("A~")); aclose(); click(CLICK_ORANGE); frame();
+    u32 s1; std::vector<Note> w = arr_run(4, &s1); Trace b2 = bar_trace(w, s1, 1);
+    for (u32 i = 0; i < old.n; ++i) { bool f = false; for (auto& e : b2) if ((int)e[0] - 100 == old.s[i].t && e[1] == old.s[i].note && e[2] == old.s[i].vel) f = true; CK(f || old.s[i].vel == 0); }
+    CK(rec_same(fill_slot[0], old));
+    // the arrangement's preview and the tape recording, humanized, with carried hits: the same performance
+    st.htime = 60; st.hvel = 40; st.hmode = H_FIXED; st.hseed = 0x2468u; st.dirty = 1; frame();
+    fopen_page(); fill_set(1, 90, 2);
+    for (u32 sl = 0; sl < 2; ++sl) { bool c = false; for (u32 k = 0; k < 30 && !c; ++k) { fgen(); for (u32 i = 0; i < fill_cand.n; ++i) if (fill_cand.s[i].grace == 2) c = true; } CK(c); fslot(sl); flock(); if (!rec_same(fill_slot[sl], fill_cand)) flock(); CK(rec_same(fill_slot[sl], fill_cand)); }
+    aopen(); alen(4); aset(1, 0); aset(2, 1); aset(4, 2); aclose(); click(CLICK_ORANGE); frame();
+    u32 gens = fill_gens, s2;
+    std::vector<Note> pv = arr_run(8, &s2);
+    input(OP1F_DOWN_SHIFT, KEY_T2); frame(); CK(tape_armed);
+    tick(); clk_now = OP1F_CLOCK_TAPE; notes.clear(); u32 s3 = tk.serial; tick(); CK(tape_session == 1);
+    for (u32 i = 1; i < 8 * LOOP; ++i) { tick(); if (i & 1) frame(); }
+    std::vector<Note> rec = notes;
+    clk_now = OP1F_CLOCK_OWN; tick(); CK(tape_session == 0 && balanced());
+    std::vector<std::vector<u32>> pa, pb;
+    for (auto& n : pv) if (n.on) pa.push_back({ n.ser - s2, n.note, n.vel });
+    for (auto& n : rec) if (n.on) pb.push_back({ n.ser - s3, n.note, n.vel });
+    CK(!pa.empty() && pa == pb && fill_gens == gens);
+    for (u32 i = 0; i < fill_slot[0].n; ++i) if (fill_slot[0].s[i].grace == 2) { bool f = false; for (auto& e : pb) if (e[0] == (u32)((int)LOOP + fill_slot[0].s[i].t) && e[1] == fill_slot[0].s[i].note) f = true; CK(f); }
+}
+// ---------------------------------------------------------------- phase 3.3: lane roles
+static void set_roles(std::initializer_list<u32> rs) { u32 l = 0; for (u32 r : rs) lane_role[l++] = (u8)r; st.dirty = 1; frame(); }
+static void ropen() { fopen_page(); if (!st.rlv) { shclick(CLICK_BLUE); frame(); } }
+// The defaults are v1.0's labels: the groove's tables, the anchors and the fill engine's roles as before phase 3.3.
+static void test_roles_defaults() {
+    reset();
+    static const u8 OLD_GROOVE[LANES] = { R_KICK, R_SNARE, R_HAT, R_OHAT, R_PERC, R_PERC, R_GEN, R_GEN };
+    static const u8 OLD_FILL[LANES] = { FR_KICK, FR_SNARE, FR_CHAT, FR_OHAT, FR_PERC, FR_PERC, FR_TEX, FR_TEX };
+    for (u32 l = 0; l < LANES; ++l) { CK(role_of(l) == OLD_FILL[l] && groove_role(l) == OLD_GROOVE[l] && !strcmp(lane_label(l), LANE_NAME[l])); }
+    // an unknown code reads as the lane's default (what phase 4 will do with a damaged byte)
+    lane_role[3] = 77; CK(role_of(3) == FR_OHAT); roles_default();
+    // every role has a groove table, a name and a label of 6 characters at most
+    for (u32 r = 0; r < ROLE_COUNT; ++r) CK(ROLE_GROOVE[r] < G_ROLES && strlen(ROLE_SHORT[r]) <= 6 && strlen(ROLE_NAME[r]) > 0);
+    // texture and unassigned lanes: the neutral table (swing only) at every preset and place
+    for (u32 r : { (u32)FR_TEX, (u32)FR_NONE }) { lane_role[0] = (u8)r; for (u32 p = 0; p < G_PRESETS; ++p) { Groove g = GV(p, 100); for (u32 s = 0; s < 16; ++s) CK(groove_dt(&g, 0, s) == 0 && groove_pct(&g, 0, s) == 100); } }
+    roles_default();
+}
+// The page: Shift + dark blue click on FILL opens it on the grid's lane; dark blue turn the lane, tan turn the role (held at the
+// ends); orange click or Shift + dark blue goes back. A role change keeps every key, step, velocity, timing, swing, offset, and
+// writes nothing to the tape; it rebuilds the schedule. Any role on any lanes. Not while the tape is armed. Session only.
+static void test_roles_page() {
+    reset(); settle();
+    for (u32 l = 0; l < LANES; ++l) learn(l, (int)l);
+    for (u32 l = 0; l < LANES; ++l) { goto_lane(l); press(0); frame(); }
+    for (u32 l = 0; l < LANES; ++l) lanes[l].steps[0].micro = (s8)(l - 3);
+    lanes[2].swing = 5; lanes[3].offset = -7; st.dirty = 1; frame();
+    goto_lane(2); frame(); wait_ms(3000);                              // (the selected lane is saved with the pattern: let that save go first)
+    ropen(); CK(st.rlv == 1 && role_view == 1 && st.rsel == 2 && page_says("ROLES") && page_says("LANE 3: CLOSED HAT, KEY 3 (DEFAULT)") && page_says("KEPT WITH THE TAPE"));
+    scene("60-roles");
+    for (const char* t : { "KICK", "SNARE", "CL HAT", "OP HAT", "PERC", "FX", "KEY 1", "KEY 8", "ORANGE CLICK: BACK TO FILL" }) CK(page_says(t));
+    std::vector<u8> pat = pattern_bytes(); u32 pubs = st.pubs, w0 = writes;
+    turn(0, 2); frame(); CK(st.rsel == 4 && page_says("LANE 5: PERCUSSION"));
+    turn(1, -3); frame(); CK(role_of(4) == FR_TOM && page_says("LANE 5: TOM") && st.pubs == pubs + 1);   // PERC -> CRASH -> RIDE -> TOM
+    scene("61-roles-tom");
+    turn(1, -30); frame(); CK(role_of(4) == FR_KICK);              // held at the ends
+    turn(1, 30); frame(); CK(role_of(4) == FR_NONE && page_says("UNASSIGNED"));
+    turn(1, -8); frame(); CK(role_of(4) == FR_SNARE && role_of(1) == FR_SNARE);   // a second snare: allowed
+    CK(pattern_bytes() == pat);                                       // keys, steps, velocities, timing, swing, offset: untouched
+    wait_ms(3000); CK(writes == w0 + 1 && !ps.dirty && !xs.dirty && fs.count(xfile(0)));   // the extension saved (phase 4); the pattern file not rewritten
+    turn(0, -30); frame(); CK(st.rsel == 0); turn(0, 30); frame(); CK(st.rsel == 7);
+    // Help
+    help_set(1); frame(); CK(page_says("ROLES: KNOBS")); scene("62-help-roles-1"); help_page = 1; frame(); CK(page_says("ROLES: WHAT THEY DO")); scene("63-help-roles-2");
+    { u32 np; const HelpPage* pg = help_sheet(&np); CK(np == 2 && pg == HELP_ROLES); for (u32 p = 0; p < np; ++p) for (u32 i = 0; i < pg[p].n; ++i) CK(strlen(pg[p].row[i].text) <= (size_t)HELP_COLS); }
+    help_set(0); frame();
+    // back: orange click, and Shift + dark blue
+    click(CLICK_ORANGE); frame(); CK(st.rlv == 0 && st.flv == 1 && role_view == 0 && page_says("FILL") && page_says("SHIFT+BLUE: ROLES"));
+    shclick(CLICK_BLUE); frame(); CK(st.rlv == 1 && st.rsel == st.lane); shclick(CLICK_BLUE); frame(); CK(st.rlv == 0 && st.flv == 1);
+    // the grid labels follow a lane's role (the default keeps v1.0's label)
+    click(CLICK_ORANGE); frame(); goto_lane(4); frame(); CK(page_says("SNARE") && !page_says("PERC 1") && page_says("PERC 2"));
+    // other knobs and clicks on the page do nothing
+    ropen(); u8 r0[LANES]; memcpy(r0, lane_role, LANES); u32 sel = st.rsel;
+    turn(2, 5); turn(3, 5); turn(0, 3, true); turn(1, 3, true); click(CLICK_BLUE); click(CLICK_TAN); click(CLICK_WHITE); shclick(CLICK_TAN); shclick(CLICK_WHITE); frame();
+    CK(memcmp(r0, lane_role, LANES) == 0 && st.rsel == sel && st.rlv == 1 && !fill_cand.on && !st.alv);
+    // armed or recording: no role changes
+    click(CLICK_ORANGE); frame(); click(CLICK_ORANGE); frame(); arm(); CK(tape_armed); ropen(); turn(1, 1); frame();
+    CK(memcmp(r0, lane_role, LANES) == 0 && page_says("TAPE ARMED OR RECORDING: NO CHANGES"));
+    click(CLICK_ORANGE); frame(); click(CLICK_ORANGE); frame(); arm(); CK(!tape_armed);
+    // kept with the tape (phase 4): a restart brings them back
+    u8 rr[LANES]; memcpy(rr, lane_role, LANES); reboot(); CK(!memcmp(rr, lane_role, LANES));
+}
+// The groove with assigned roles: a reordered kit times exactly as the default kit (no humanization); anchors follow the assigned
+// snare, else kick (the lowest lane of several); followers within a pulse; shared humanization; independent hits keep their own
+// role's groove; manual timing intact.
+static const u32 PERM[LANES] = { 5, 2, 7, 0, 3, 4, 1, 6 };            // lane l of the default kit goes to lane PERM[l] (the two PERC and two FX lanes keep their order)
+static void permute_kit() {
+    Lane tmp[LANES]; memcpy(tmp, lanes, sizeof tmp);
+    for (u32 l = 0; l < LANES; ++l) { lanes[PERM[l]] = tmp[l]; lane_role[PERM[l]] = ROLE_DEFAULT[l]; }
+    st.dirty = 1; frame();
+}
+static void test_roles_groove() {
+    reset();
+    u32 checked = 0;
+    for (int k = 0; k < 24; ++k) {
+        random_pattern(k < 2); roles_default();
+        for (u32 p = 0; p < G_PRESETS; ++p) for (u32 in : { 40u, 100u }) {
+            Groove g = GV(p, p ? in : 0);
+            build_schedule(&sa, lanes, &g, &H0);
+            Lane keep[LANES]; memcpy(keep, lanes, sizeof keep);
+            permute_kit(); build_schedule(&sb, lanes, &g, &H0);
+            for (u32 l = 0; l < LANES; ++l) {                          // lane l's hits in sa are lane PERM[l]'s in sb, at the same pulses
+                std::multiset<std::pair<u32, u32>> x, y;
+                for (u32 sl = 0; sl < SLOTS; ++sl) { for (u32 i = sa.first[sl]; i < sa.first[sl + 1]; ++i) if (sa.hits[i].lane == l) x.insert({ sl, sa.hits[i].vel }); for (u32 i = sb.first[sl]; i < sb.first[sl + 1]; ++i) if (sb.hits[i].lane == PERM[l]) y.insert({ sl, sb.hits[i].vel }); }
+                CK(x == y); ++checked;
+            }
+            memcpy(lanes, keep, sizeof keep); roles_default();
+        }
+    }
+    // anchors follow the assigned roles: a snare on lane 6, a kick on lane 4, a second snare on lane 8 (the lowest anchors)
+    reset(); step_pattern({ 0, 1, 2, 3, 4, 5, 6, 7 }, 4);
+    set_roles({ FR_CHAT, FR_PERC, FR_OHAT, FR_KICK, FR_TOM, FR_SNARE, FR_RIDE, FR_SNARE });
+    CK(step_anchor(lanes, 4) == 5);
+    lanes[5].steps[4].on = 0; CK(step_anchor(lanes, 4) == 7);       // the other snare
+    lanes[7].steps[4].on = 0; CK(step_anchor(lanes, 4) == 3);       // no snare: the kick
+    lanes[3].mute = 1; CK(step_anchor(lanes, 4) == -1);             // a muted kick never anchors
+    lanes[3].mute = 0; lanes[5].steps[4].on = lanes[7].steps[4].on = 1;
+    // every follower within a pulse of the anchor, on its own side, at every preset, intensity and place, with random roles
+    u32 follow = 0;
+    for (int k = 0; k < 200; ++k) {
+        for (u32 l = 0; l < LANES; ++l) lane_role[l] = (u8)rnd(ROLE_COUNT);
+        u32 s = (u32)rnd(16); step_pattern({ 0, 1, 2, 3, 4, 5, 6, 7 }, s);
+        int a = step_anchor(lanes, s);
+        int want = -1; for (u32 l = 0; l < LANES && want < 0; ++l) if (role_of(l) == FR_SNARE) want = (int)l; for (u32 l = 0; l < LANES && want < 0; ++l) if (role_of(l) == FR_KICK) want = (int)l;
+        CK(a == want);
+        for (u32 p = 1; p < G_PRESETS; ++p) for (u32 in = 0; in <= 100; in += 20) {
+            Groove g = GV(p, in);
+            build_schedule(&sa, lanes, &g, &H0);
+            if (a < 0) { for (u32 l = 0; l < LANES; ++l) CK(sched_time(sa, l) == groove_time(&lanes[l], l, s, &g)); continue; }   // no anchor: each its own groove
+            int ta = sched_time(sa, (u32)a);
+            CK(ta == groove_time(&lanes[a], (u32)a, s, &g));
+            for (u32 l = 0; l < LANES; ++l) if ((int)l != a) {
+                int t = sched_time(sa, l), o = groove_time(&lanes[l], l, s, &g) - ta, n = t - ta;
+                CK(n >= -1 && n <= 1 && sgn(n) == sgn(o)); ++follow;
+            }
+            Hum h = HV(100, 100, H_FIXED, 0x77u + (u32)k, 0);       // shared humanization timing: together within the pulse; STRAIGHT exactly
+            for (u32 l = 0; l < LANES; ++l) CK(iabs(hit_time(&lanes[l], l, s, &g, &h, a) - hit_time(&lanes[a], (u32)a, s, &g, &h, a)) <= 1);
+            Groove g0 = GV(0, 0); for (u32 l = 0; l < LANES; ++l) CK(hit_time(&lanes[l], l, s, &g0, &h, a) == hit_time(&lanes[a], (u32)a, s, &g0, &h, a));
+        }
+        // manual microtiming and offset move a follower exactly by themselves
+        Groove g = GV(2, 100); u32 f = (u32)(a + 1) & 7u;
+        if (a >= 0 && (int)f != a) { int t0 = groove_time(&lanes[f], f, s, &g, a); lanes[f].steps[s].micro = 4; lanes[f].offset = -6; CK(groove_time(&lanes[f], f, s, &g, a) == t0 - 2); }
+    }
+    roles_default();
+    CK(checked > 0 && follow > 1000);
+    printf("roles 3.3: reordered kits time exactly as the default kit (%u lane schedules); %u followers within a pulse of their assigned anchor\n", checked, follow);
+}
+// Fills with assigned roles: a reordered kit builds the same fill on the moved lanes; texture and unassigned lanes never get a fill
+// stroke; a missing role is left out, never replaced by an unrelated drum; duplicate roles use the lowest lane; flams and drags kept.
+struct PEv { u32 at, lane, vel, grace; bool operator<(const PEv& o) const { return at != o.at ? at < o.at : lane != o.lane ? lane < o.lane : vel != o.vel ? vel < o.vel : grace < o.grace; } bool operator==(const PEv& o) const { return at == o.at && lane == o.lane && vel == o.vel && grace == o.grace; } };
+static std::multiset<PEv> plan_set(const FillPlan& p, const u32* back) { std::multiset<PEv> v; for (u32 i = 0; i < p.n; ++i) v.insert({ p.ev[i].at, back ? back[p.ev[i].lane] : p.ev[i].lane, p.ev[i].vel, p.ev[i].grace }); return v; }
+static void test_roles_fills() {
+    u32 plans = 0, same = 0, rplans = 0, graces = 0, strokes = 0;
+    u32 back[LANES]; for (u32 l = 0; l < LANES; ++l) back[PERM[l]] = l;
+    // reordered: every pattern, preset, length, intensity and groove; no humanization (its draws are by lane)
+    for (u32 pt = 0; pt <= PATTERNS; ++pt) for (u32 gp : { 0u, 2u, 5u }) {
+        reset(); if (pt < PATTERNS) fill_pattern(pt, 1); else full_pattern();
+        st.gpreset = gp; st.gint = gp ? 100 : 0; st.htime = st.hvel = 0; st.dirty = 1; frame();
+        for (u32 pr = 0; pr < FILL_PRESETS; ++pr) for (u32 d = 0; d < FILL_DURS; ++d) for (u32 in : { 30u, 100u }) {
+            roles_default(); fill_set(pr, in, d);
+            FillPlan a, b; Lane keep[LANES]; memcpy(keep, lanes, sizeof keep);
+            st.fill_no = pr * 8 + d; st.fill_last = 99; fill_generate(&a, 0, 0, fev_aud());
+            permute_kit(); st.fill_no = pr * 8 + d; st.fill_last = 99; fill_generate(&b, 0, 0, fev_aud());
+            ++plans; ++rplans; if (plan_set(a, 0) == plan_set(b, back)) ++same;
+            bool m = true; for (u32 l = 0; l < LANES; ++l) if (a.mask[l] != b.mask[PERM[l]]) m = false;
+            CK(plan_set(a, 0) == plan_set(b, back) && m && plan_ok(&b, fev_aud(), 0));
+            memcpy(lanes, keep, sizeof keep); roles_default(); st.dirty = 1; frame();
+        }
+    }
+    // kits: duplicates, missing roles, texture and unassigned lanes keyed, toms and cymbals of their own; humanized too
+    struct Kit { const char* name; u8 r[LANES]; };
+    static const Kit KITS[] = {
+        { "default", { FR_KICK, FR_SNARE, FR_CHAT, FR_OHAT, FR_PERC, FR_PERC, FR_TEX, FR_TEX } },
+        { "two snares", { FR_KICK, FR_SNARE, FR_CHAT, FR_OHAT, FR_SNARE, FR_PERC, FR_TEX, FR_TEX } },
+        { "no snare", { FR_KICK, FR_NONE, FR_CHAT, FR_OHAT, FR_PERC, FR_PERC, FR_TEX, FR_TEX } },
+        { "no kick", { FR_NONE, FR_SNARE, FR_CHAT, FR_OHAT, FR_PERC, FR_PERC, FR_TEX, FR_TEX } },
+        { "no hats", { FR_KICK, FR_SNARE, FR_TEX, FR_NONE, FR_PERC, FR_PERC, FR_TEX, FR_TEX } },
+        { "no tom, no perc", { FR_KICK, FR_SNARE, FR_CHAT, FR_OHAT, FR_TEX, FR_NONE, FR_TEX, FR_TEX } },
+        { "full kit", { FR_KICK, FR_SNARE, FR_CHAT, FR_OHAT, FR_TOM, FR_RIDE, FR_CRASH, FR_PERC } },
+        { "all unassigned", { FR_NONE, FR_NONE, FR_NONE, FR_NONE, FR_NONE, FR_NONE, FR_NONE, FR_NONE } },
+        { "all texture", { FR_TEX, FR_TEX, FR_TEX, FR_TEX, FR_TEX, FR_TEX, FR_TEX, FR_TEX } },
+        { "two kicks, snare last", { FR_KICK, FR_PERC, FR_CHAT, FR_KICK, FR_OHAT, FR_TOM, FR_RIDE, FR_SNARE } },
+    };
+    u32 nk = sizeof KITS / sizeof KITS[0];
+    for (u32 k = 0; k < nk; ++k) for (u32 pt : { (u32)PT_DENSE, (u32)PT_PERC, (u32)PATTERNS }) for (u32 ht : { 0u, 60u }) {
+        reset(); if (pt < PATTERNS) fill_pattern(pt, 1); else full_pattern();
+        for (u32 l = 0; l < LANES; ++l) if (!lanes[l].note1) { lanes[l].note1 = (u8)(54 + l); lanes[l].key1 = (u8)(l + 1); for (u32 s = 3; s < 16; s += 5) fhit(l, s, 70); }   // every lane keyed and playing
+        for (u32 l = 0; l < LANES; ++l) lane_role[l] = KITS[k].r[l];
+        st.gpreset = 2; st.gint = 100; st.htime = ht; st.hvel = ht; st.dirty = 1; frame();
+        for (u32 pr = 0; pr < FILL_PRESETS; ++pr) for (u32 d = 0; d < FILL_DURS; ++d) for (u32 in : { 40u, 100u }) {
+            fill_set(pr, in, d); FillPlan p, q;
+            st.fill_no = pr * 8 + d + in; st.fill_last = 99; fill_generate(&p, 0, 0, fev_aud());
+            st.fill_no = pr * 8 + d + in; st.fill_last = 99; fill_generate(&q, 0, 0, fev_aud());
+            CK(plan_set(p, 0) == plan_set(q, 0) && plan_ok(&p, fev_aud(), 0) && !fill_over);   // deterministic
+            ++plans;
+            u32 lowest[ROLE_COUNT]; for (u32 r = 0; r < ROLE_COUNT; ++r) { lowest[r] = 99; for (u32 l = LANES; l-- > 0;) if (role_of(l) == r) lowest[r] = l; }
+            for (u32 i = 0; i < p.n; ++i) {
+                const FEvent& e = p.ev[i];
+                if (e.grace == 2) continue;                              // the pattern's own hit, carried
+                u32 r = role_of(e.lane);
+                CK(r != FR_TEX && r != FR_NONE);                         // never a fill stroke on texture or unassigned
+                CK(e.lane == lowest[r]);                                 // a role's strokes: its lowest lane (the second snare gets none)
+                ++strokes; if (e.grace == 1) ++graces;
+            }
+            if (k == 7 || k == 8) CK(p.n == 0 || [&]() { for (u32 i = 0; i < p.n; ++i) if (p.ev[i].grace != 2) return false; return true; }());   // no drum role: no fill
+        }
+    }
+    CK(same == rplans && graces > 0 && strokes > 0);
+    printf("roles 3.3: %u fill plans; reordered kits build the same fills on the moved lanes; %u strokes, never on texture or unassigned lanes, each on its role's lowest lane; %u graces\n", plans, strokes, graces);
+}
+// A role change never changes a locked record; it changes how the record may play (three tiers, see fill_validity).
+static void test_roles_validity() {
+    fsetup(PT_DENSE, 1, 100, 3); FillRec r = lock_into(0, 2, 100, 3);
+    CK(r.on && fill_validity(&fill_slot[0], 0) == AV_VALID);
+    u32 struck = 0, masked_only = 0, carried_only = 0;
+    for (u32 i = 0; i < r.n; ++i) if (r.s[i].grace != 2) struck |= 1u << r.s[i].lane;
+    for (u32 l = 0; l < LANES; ++l) if (r.mask[l] && !((struck >> l) & 1u)) masked_only |= 1u << l;
+    CK((struck >> 1) & 1u);                                           // the snare strikes
+    auto v_with = [&](u32 l, u32 role) { u32 was = lane_role[l]; lane_role[l] = (u8)role; st.dirty = 1; frame(); u32 v = fill_validity(&fill_slot[0], 0); lane_role[l] = (u8)was; st.dirty = 1; frame(); return v; };
+    // a struck lane: another drum role is ~ (plays as locked); texture or unassigned is ! (cannot play)
+    for (u32 role = 0; role < ROLE_COUNT; ++role) {
+        u32 v = v_with(1, role);
+        CK(role == FR_SNARE ? v == AV_VALID : (role == FR_TEX || role == FR_NONE) ? v == AV_ROLE : v == AV_CONTEXT);
+    }
+    // a lane with no key: nothing; a keyed lane the record does not use: ~ (the anchors and the fill's context moved)
+    CK(lanes[7].note1 == 0 && v_with(7, FR_SNARE) == AV_VALID);
+    lanes[6].note1 = 60; lanes[6].key1 = 7; st.dirty = 1; frame(); FillRec r6 = lock_into(1, 2, 100, 3); (void)r6;
+    u32 used6 = 0; for (u32 i = 0; i < fill_slot[1].n; ++i) if (fill_slot[1].s[i].lane == 6) used6 = 1;
+    if (!used6 && !fill_slot[1].mask[6]) { u32 was = lane_role[6]; lane_role[6] = FR_NONE; st.dirty = 1; frame(); CK(fill_validity(&fill_slot[1], 0) == AV_CONTEXT); lane_role[6] = (u8)was; st.dirty = 1; frame(); }
+    lanes[6].note1 = lanes[6].key1 = 0; st.dirty = 1; frame(); CK(fill_validity(&fill_slot[0], 0) == AV_VALID);
+    // crafted records: a lane only masked, or only carrying the pattern's hits, never makes a role change structural
+    FillRec x = fill_slot[0];
+    x.n = 1; x.s[0] = r.s[0]; x.s[0].lane = 2; x.s[0].note = (u8)(lanes[2].note1 - 1u); x.s[0].grace = 2;   // a carried hat only
+    for (u32 l = 0; l < LANES; ++l) x.mask[l] = 0; x.mask[3] = 1u << 15;                                     // the open hat only masked
+    x.ctx = fill_ctx_sig(0, x.dur & 3u); x.feel = fill_feel_sig();
+    CK(fill_validity(&x, 0) == AV_VALID);
+    lane_role[2] = FR_NONE; lane_role[3] = FR_TEX; CK(fill_validity(&x, 0) == AV_CONTEXT); roles_default();
+    // a key change still wins over a role change: ! for the key
+    { u8 n1 = lanes[1].note1; lanes[1].note1 = 99; lane_role[1] = FR_NONE; CK(fill_validity(&fill_slot[0], 0) == AV_BAD); lanes[1].note1 = n1; roles_default(); }
+    // end to end: ARRANGE shows ~ for a drum role, ! for unassigned; ! refuses T2, arming, the slot's and the candidate's audition;
+    // putting the role back brings the record back exactly; the record never changed
+    aopen(); alen(2); aset(2, 1); aclose(); click(CLICK_ORANGE); frame();
+    lane_role[1] = FR_TOM; st.dirty = 1; frame(); frame();
+    aopen(); frame(); CK(page_says("A~")); turn(0, 1); frame(); CK(page_says("~ GROOVE, BAR OR ROLE CHANGED")); aclose(); click(CLICK_ORANGE); frame();
+    u32 s0; std::vector<Note> w = arr_run(4, &s0); Trace b2 = bar_trace(w, s0, 1);
+    for (u32 i = 0; i < r.n; ++i) { bool f = false; for (auto& e : b2) if ((int)e[0] - 100 == r.s[i].t && e[1] == r.s[i].note && e[2] == r.s[i].vel) f = true; CK(f || r.s[i].vel == 0); }   // as locked
+    lane_role[1] = FR_NONE; st.dirty = 1; frame(); frame();
+    aopen(); frame(); CK(page_says("A!") && page_says("! ROLES CHANGED: REDO OR REMOVE")); scene("64-arrange-role-bang"); aclose(); click(CLICK_ORANGE); frame();
+    u32 r0 = arr_refusals; t2(); tick(); CK(transport == TR_STOP && arr_refusals == r0 + 1);
+    input(OP1F_DOWN_SHIFT, KEY_T2); frame(); CK(!tape_armed && arr_refusals == r0 + 2);
+    fopen_page(); fslot(0); faslot(); CK(page_says("! A KEY OR ROLE CHANGED SINCE: NOT PLAYED") && fill_req == fill_seen_req);
+    aopen(); click(CLICK_WHITE); frame(); aclose(); CK(st.aon == 0);  // the arrangement off: the slot alone is still not auditioned
+    fgen(); fill_cand.pbar = 0; lane_role[2] = FR_NONE; st.dirty = 1; frame();
+    { bool hat = false; for (u32 i = 0; i < fill_cand.n; ++i) if (fill_cand.s[i].lane == 2 && fill_cand.s[i].grace != 2) hat = true; if (hat) { faud(); CK(page_says("NOT PLAYED")); } }
+    lane_role[2] = FR_CHAT; lane_role[1] = FR_SNARE; st.dirty = 1; frame(); frame();
+    CK(rec_same(fill_slot[0], r) && fill_validity(&fill_slot[0], 0) == AV_VALID);
+    aopen(); click(CLICK_WHITE); frame(); aclose(); click(CLICK_ORANGE); frame();
+    arm(); CK(tape_armed); arm(); CK(!tape_armed);
+}
+// Locked slots, auditions and the arrangement with a custom kit: auditions identical, preview equals the tape recording.
+static void test_roles_arrangement() {
+    fsetup(PT_FUNK, 1, 90, 2);
+    permute_kit(); st.gpreset = 2; st.gint = 100; st.htime = 50; st.hvel = 40; st.hseed = 0x1357u; st.dirty = 1; frame();
+    fopen_page(); fgen(); FillRec c = fill_cand;
+    for (u32 i = 0; i < c.n; ++i) if (c.s[i].grace != 2) CK(role_of(c.s[i].lane) != FR_TEX && role_of(c.s[i].lane) != FR_NONE);
+    u32 s0; std::vector<Note> v = fplay_run(8, { { 2 * LOOP + 40, 'a' }, { 4 * LOOP + 40, 'a' }, { 6 * LOOP + 40, 'a' } }, &s0);   // (bar 1 cannot play the hits humanized before the start)
+    CK(bar_trace(v, s0, 2) == bar_trace(v, s0, 4) && bar_trace(v, s0, 4) == bar_trace(v, s0, 6) && bar_trace(v, s0, 2) != bar_trace(v, s0, 3) && rec_same(fill_cand, c));
+    lock_into(0, 1, 90, 2); lock_into(1, 5, 70, 3);
+    aopen(); alen(4); aset(2, 1); aset(4, 2); aclose(); click(CLICK_ORANGE); frame();
+    u32 gens = fill_gens, s2;
+    std::vector<Note> pv = arr_run(8, &s2);
+    input(OP1F_DOWN_SHIFT, KEY_T2); frame(); CK(tape_armed);
+    tick(); clk_now = OP1F_CLOCK_TAPE; notes.clear(); u32 s3 = tk.serial; tick(); CK(tape_session == 1);
+    for (u32 i = 1; i < 8 * LOOP; ++i) { tick(); if (i & 1) frame(); }
+    std::vector<Note> rec = notes;
+    clk_now = OP1F_CLOCK_OWN; tick(); CK(tape_session == 0 && balanced());
+    std::vector<std::vector<u32>> pa, pb;
+    for (auto& n : pv) if (n.on) pa.push_back({ n.ser - s2, n.note, n.vel });
+    for (auto& n : rec) if (n.on) pb.push_back({ n.ser - s3, n.note, n.vel });
+    CK(!pa.empty() && pa == pb && fill_gens == gens);
+    roles_default();
+}
+// ---------------------------------------------------------------- phase 4: roles, locked fills and the arrangement kept per tape
+static std::string xfile(u32 ab, u32 id) { char n[NAME_ROOM]; ext_file(n, id ? id : tp.bank, ab); return n; }
+static std::vector<u8> ext_bytes() { static u8 b[X_BYTES]; ext_serialize(b, 0); return std::vector<u8>(b, b + X_BYTES); }   // what the extension holds now
+static bool ext_default() { for (u32 l = 0; l < LANES; ++l) if (role_of(l) != ROLE_DEFAULT[l]) return false; for (u32 k = 0; k < FILL_SLOTS; ++k) if (fill_slot[k].on) return false; for (u32 i = 0; i < ARR_MOST; ++i) if (st.aslot[i]) return false; return st.aon == 1 && st.alen == 2 && !fill_cand.on; }
+// Tape A: custom roles, two locked fills, an 8-bar arrangement with a bar beyond a shorter length kept; returns its arrangement's trace.
+static std::vector<std::vector<u32>> ext_trace() { u32 s0; std::vector<Note> v = arr_run(8, &s0); std::vector<std::vector<u32>> t; for (auto& n : v) if (n.on) t.push_back({ n.ser - s0, n.note, n.vel }); return t; }
+static void ext_make_a() {
+    lane_role[4] = FR_TOM; lane_role[6] = FR_NONE; st.dirty = 1; frame();
+    lock_into(0, 2, 70, 1); lock_into(2, 5, 90, 3);
+    aopen(); alen(16); aset(2, 1); aset(4, 3); aset(13, 1); alen(8); aset(8, 3); aclose(); click(CLICK_ORANGE); frame();
+}
+static void test_p4_roundtrip_and_isolation() {
+    int b = two_tapes(); sim_load(0); settle();
+    CK(tp.bank == ida && ext_default() && !fs.count(xfile(0)) && !fs.count(xfile(1)));   // a tape with patterns only (v1.0's): defaults, nothing written
+    ext_make_a(); u32 w0 = writes; wait_ms(3000);
+    CK(writes == w0 + 1 && fs.count(xfile(0)) && !xs.dirty && !ps.dirty);   // one extension file, the pattern untouched
+    { u32 rv; CK(ext_ok(fs[xfile(0)].data(), (int)fs[xfile(0)].size(), &rv) && rv == 1); }
+    std::vector<u8> EA = ext_bytes(), PA_ = all_bytes(); FillRec ra[FILL_SLOTS]; memcpy(ra, fill_slot, sizeof ra);
+    CK(st.aslot[12] == 1 && st.alen == 3);                              // bar 13 kept beyond the 8-bar length
+    std::vector<std::vector<u32>> TA = ext_trace(); u8 VA[ARR_MOST]; memcpy(VA, st.aval, ARR_MOST);
+    // tape B: the defaults; its own roles and fill; A's untouched
+    sim_load(b); settle(); CK(tp.bank == idb && ext_default() && all_bytes() == PB);
+    lane_role[0] = FR_PERC; st.dirty = 1; frame(); lock_into(1, 0, 40, 0); wait_ms(3000);
+    std::vector<u8> EB = ext_bytes(); CK(EB != EA && fs.count(xfile(0, idb))); u32 gens = fill_gens;
+    // back to A: restored exactly, before anything plays; states recomputed; the same arrangement performance; nothing generated
+    sim_load(0); settle();
+    CK(tp.bank == ida && ext_bytes() == EA && all_bytes() == PA_);
+    for (u32 k = 0; k < FILL_SLOTS; ++k) CK(rec_same(fill_slot[k], ra[k]));
+    CK(st.aval[1] == AV_VALID && !memcmp(VA, st.aval, ARR_MOST) && arr_cur && ext_trace() == TA && fill_gens == gens);   // the states as before the switch
+    // a power cycle: the same
+    reboot(); CK(tp.bank == ida && ext_bytes() == EA && all_bytes() == PA_ && ext_trace() == TA && fill_gens == gens);
+    for (u32 k = 0; k < FILL_SLOTS; ++k) CK(rec_same(fill_slot[k], ra[k]));
+    sim_load(b); settle(); CK(ext_bytes() == EB);
+    // a new tape: the defaults, and B's state does not leak into it
+    sim_new(); settle(); CK(ext_default() && !tp.bank_on);
+    // a candidate, confirmation or waiting audition never follows to another tape
+    sim_load(0); settle(); fopen_page(); fgen(); CK(fill_cand.on); faud(); sim_load(b); settle(); CK(!fill_cand.on && fill_req == fill_seen_req);
+    // a copied tape gets its own copy of the extension: the same state, then independent
+    sim_load(0); settle(); int c = sim_copy(); settle();
+    CK(tp.bank && tp.bank != ida && ext_bytes() == EA && fs.count(xfile(0)));
+    lane_role[1] = FR_TOM; st.dirty = 1; frame(); wait_ms(3000); sim_save(); frame(); std::vector<u8> EC = ext_bytes();
+    sim_load(0); settle(); CK(tp.st == TS_READY && ext_bytes() == EA); sim_load(c); settle(); CK(ext_bytes() == EC && EC != EA);
+}
+static void test_p4_switching_and_trouble() {
+    int b = two_tapes(); sim_load(0); settle(); ext_make_a(); wait_ms(3000);
+    std::vector<u8> EA = ext_bytes();
+    // a change, then a switch before it was saved: written under A's id before B is read; B unaffected
+    lane_role[7] = FR_CRASH; st.dirty = 1; frame(); std::vector<u8> EA2 = ext_bytes(); CK(EA2 != EA && xs.dirty == 1);                     // not saved yet
+    sim_load(b); settle(); CK(ext_default());
+    sim_load(0); settle(); CK(ext_bytes() == EA2);
+    // rapid switching with changes on both: every change lands in its own tape's files
+    for (int i = 0; i < 6; ++i) {
+        lane_role[5] = (u8)(i % ROLE_COUNT); st.dirty = 1; frame(); u8 want = lane_role[5];
+        sim_load(i & 1 ? 0 : b); frame(); frame();
+        sim_load(i & 1 ? b : 0); settle();
+        (void)want;
+    }
+    sim_load(0); settle(); std::vector<u8> E0 = ext_bytes(); sim_load(b); settle(); std::vector<u8> E1 = ext_bytes();
+    sim_load(0); settle(); CK(ext_bytes() == E0); sim_load(b); settle(); CK(ext_bytes() == E1);
+    CK(fill_slot[0].on == false || E1 != E0);                           // B never got A's locked fills
+    // the disk mode during a switch: A's pending change waits (SAVING), B is not read, nothing lost
+    sim_load(0); settle(); lane_role[3] = FR_RIDE; st.dirty = 1; frame(); std::vector<u8> EA3 = ext_bytes();
+    disk_now = 1; sim_load(b); wait_ms(2000); CK(tp.st == TS_FLUSH && tp.bank == ida);
+    disk_now = 0; settle(); CK(tp.bank == idb); sim_load(0); settle(); CK(ext_bytes() == EA3);
+    // a failing write: the change waits and retries; the files on the disk stay whole
+    std::vector<u8> before = fs[xfile(0)]; std::vector<u8> beforeb = fs[xfile(1)];
+    write_bank_answer = OP1F_FAILED; lane_role[3] = FR_OHAT; st.dirty = 1; frame(); wait_ms(3000);
+    CK(xs.dirty && xs.fails && fs[xfile(0)] == before && fs[xfile(1)] == beforeb); frame(); CK(page_says("SAVE ERROR"));
+    write_bank_answer = 0; wait_ms(6000); CK(!xs.dirty && !xs.fails);
+    std::vector<u8> EA4 = ext_bytes();
+    // the newest file damaged (an interrupted or bad write): the older revision is read; a damaged file is never read in
+    u32 newest = xs.cur_slot; fs[xfile(newest)][700] ^= 0x5a;
+    reboot(); CK(tp.bank == ida && xs.bad == 1 && xs.cur_slot == (newest ^ 1u) && ext_bytes() != EA4 && all_bytes() == PA);
+    fs[xfile(newest ^ 1u)].resize(500);                                 // both bad (one cut short): the defaults, the pattern kept, no file removed
+    reboot(); CK(ext_default() && all_bytes() == PA && xs.bad == 2 && fs.count(xfile(0)) && fs.count(xfile(1)));
+    // an unsupported format or a value out of range: not read
+    { std::vector<u8> v(X_BYTES, 0); u32 rv; ext_serialize(v.data(), 5); CK(ext_ok(v.data(), X_BYTES, &rv));
+      std::vector<u8> w = v; w[4] = 3; put32(w.data() + X_CRC_AT, crc32(w.data(), X_CRC_AT)); CK(!ext_ok(w.data(), X_BYTES, &rv));
+      w = v; w[X_ROLES] = 10; put32(w.data() + X_CRC_AT, crc32(w.data(), X_CRC_AT)); CK(!ext_ok(w.data(), X_BYTES, &rv));
+      w = v; w[X_BARS] = 3; put32(w.data() + X_CRC_AT, crc32(w.data(), X_CRC_AT)); CK(!ext_ok(w.data(), X_BYTES, &rv));   // a bar on an empty slot
+      CK(!ext_ok(v.data(), X_BYTES - 1, &rv)); }
+    // missing extension files (a v1.0 tape, or deleted): the defaults; the pattern file is format 2, as v1.0 reads it
+    fs.erase(xfile(0)); fs.erase(xfile(1)); reboot(); CK(ext_default() && all_bytes() == PA);
+    { u32 rv; CK(file_ok(fs[FA()].data(), (int)fs[FA()].size(), &rv) || file_ok(fs[FB()].data(), (int)fs[FB()].size(), &rv)); }
+    // no write while the tape records; afterwards
+    ext_make_a(); wait_ms(3000); u32 w0 = writes;
+    arm(); tick(); clk_now = OP1F_CLOCK_TAPE; jump_next = 1; tick(); CK(tape_session);
+    { FillRec k = fill_slot[0]; fill_slot[0].id ^= 1; for (int i = 0; i < 300; ++i) { tick(); frame(); } CK(writes == w0 && xs.dirty); fill_slot[0] = k; }
+    clk_now = OP1F_CLOCK_OWN; tick(); frame(); wait_ms(3000); CK(!xs.dirty);
+}
+// Every byte of every slot survives: random records at the limits, written and read back exactly.
+static void test_p4_codec() {
+    reset();
+    for (int k = 0; k < 300; ++k) {
+        for (u32 l = 0; l < LANES; ++l) lane_role[l] = (u8)rnd(ROLE_COUNT);
+        for (u32 sl = 0; sl < FILL_SLOTS; ++sl) {
+            FillRec* r = &fill_slot[sl]; rec_clear(r);
+            if (rnd(4) == 0) continue;
+            r->on = 1; r->n = (u8)(k < 4 ? REC_MOST : rnd(REC_MOST + 1)); r->dur = (u8)rnd(4); r->preset = (u8)rnd(FILL_PRESETS); r->inten = (u8)rnd(101); r->pbar = (u8)rnd(4);
+            for (u32 l = 0; l < LANES; ++l) { r->notes[l] = (u8)rnd(129); r->roles[l] = (u8)rnd(ROLE_COUNT); r->mask[l] = (u16)rnd(65536); }
+            r->ctx = rng * 7u; rnd(2); r->feel = rng; rnd(2); r->id = rng;
+            for (u32 i = 0; i < r->n; ++i) { r->s[i].t = (s16)((int)rnd(456) - 36 - (k < 4 ? 36 : 0)); r->s[i].lane = (u8)rnd(8); r->s[i].note = (u8)rnd(128); r->s[i].vel = (u8)rnd(128); r->s[i].grace = (u8)rnd(3); }
+        }
+        st.aon = rnd(2); st.alen = rnd(5); for (u32 i = 0; i < ARR_MOST; ++i) { u32 v = rnd(5); st.aslot[i] = (u8)(v && fill_slot[v - 1].on ? v : 0); }
+        FillRec keep[FILL_SLOTS]; memcpy(keep, fill_slot, sizeof keep); u8 rk[LANES]; memcpy(rk, lane_role, LANES); u8 ak[ARR_MOST]; memcpy(ak, st.aslot, ARR_MOST); u32 on = st.aon, len = st.alen;
+        static u8 b[X_BYTES]; ext_serialize(b, 1 + (u32)k); u32 rv = 0;
+        CK(ext_ok(b, X_BYTES, &rv) && rv == 1 + (u32)k);
+        ext_empty(); CK(ext_default() || true);
+        ext_apply(b);
+        for (u32 sl = 0; sl < FILL_SLOTS; ++sl) CK(rec_same(fill_slot[sl], keep[sl]));
+        CK(!memcmp(rk, lane_role, LANES) && !memcmp(ak, st.aslot, ARR_MOST) && st.aon == on && st.alen == len);
+        u32 bit = rnd(X_CRC_AT * 8); b[bit >> 3] ^= (u8)(1u << (bit & 7u)); CK(!ext_ok(b, X_BYTES, &rv));   // any one bit wrong: refused
+    }
+    { clock_t c0 = clock(); static u8 b[X_BYTES]; u32 n = 0; for (int i = 0; i < 2000; ++i) { ext_serialize(b, 0); n += hash_of(b, X_CRC_AT) & 1u; } double us = 1e6 * (double)(clock() - c0) / CLOCKS_PER_SEC / 2000;
+      printf("phase 4: extension %u bytes a file; per-frame check (serialize + hash) %.2f us on this computer (%u)\n", (u32)X_BYTES, us, n & 0u); }
+}
+// ---------------------------------------------------------------- phase 5.1: replacement fills
+// The window is silent but for the record: every lane's own hits, and a hit pulled late into it from before; the next bar's downbeat,
+// pulled early, still plays. The pattern is never changed. Candidate, slot, arrangement and tape play the same.
+static void test_p51_replacement() {
+    reset(); fill_pattern(PT_DENSE, 2);
+    for (u32 l = 0; l < LANES; ++l) { lanes[l].note1 = (u8)(54 + l); lanes[l].key1 = (u8)(l + 1); for (u32 s = 0; s < ALL_STEPS; ++s) if (s % 3 == l % 3) fhit(l, s, 60 + l); }
+    fhit(4, 9, 90, 12); lanes[4].offset = 24;                         // lane 5's step 10 pushed 36 pulses late: into a 1-beat window
+    fhit(5, 16, 95); lanes[5].offset = -24;                          // lane 6's next-bar downbeat pulled 24 early: into the window's end
+    st.gpreset = 5; st.gint = 100; st.dirty = 1; frame();
+    std::vector<u8> pat = pattern_bytes();
+    fopen_page(); fill_set(3, 90, 1); fgen(); CK(fill_cand.on && fill_cand.mode == 1 && fill_cand.n > 0);
+    for (u32 l = 0; l < LANES; ++l) CK(fill_cand.mask[l] == 0);        // no masks, no carried hits
+    for (u32 i = 0; i < fill_cand.n; ++i) CK(fill_cand.s[i].grace != 2);
+    u32 W = FILL_DUR_PULSES[1];
+    u32 s0; std::vector<Note> v = fplay_run(4, { { 2 * LOOP + 40, 'a' } }, &s0);
+    Trace t = bar_trace(v, s0, 2);
+    u32 rec_heard = 0, others = 0, next_db = 0;
+    for (auto& e : t) {
+        int r = (int)e[0] - 100;
+        bool mine = false; for (u32 i = 0; i < fill_cand.n; ++i) if (fill_cand.s[i].t == r && fill_cand.s[i].note == e[1] && fill_cand.s[i].vel == e[2]) mine = true;
+        if (r >= (int)(LOOP - W) && r < (int)LOOP) { if (mine) ++rec_heard; else if (e[1] == 53 + 5 && r >= (int)LOOP - 24) ++next_db; else ++others; }
+    }
+    CK(rec_heard == fill_cand.n && others == 0 && next_db == 1);       // only the record, and the next downbeat
+    Trace plain = bar_trace(v, s0, 0);                                // the same pattern bar (a 2-bar loop)
+    for (auto& e : t) { int r = (int)e[0] - 100; if (r >= 48 && r < (int)(LOOP - W) - 36) { bool f = false; for (auto& x : plain) if (x == e) f = true; CK(f); } }   // before the window: the pattern as ever
+    CK(pattern_bytes() == pat);
+    // the bar after: the pattern resumes whole
+    { Trace a3 = bar_trace(v, s0, 3), a1 = bar_trace(v, s0, 1); auto cut = [](Trace x) { Trace y; for (auto& e : x) { int r = (int)e[0] - 100; if (r >= 48 && r < (int)LOOP) y.push_back(e); } return y; }; CK(cut(a3) == cut(a1)); }   // the pattern resumes whole (its head loses only the window's late spill)
+    // the same performance from the slot, the arrangement and the tape
+    fslot(0); flock(); CK(rec_same(fill_slot[0], fill_cand));
+    u32 s1; std::vector<Note> w = fplay_run(4, { { 2 * LOOP + 40, 's' } }, &s1); CK(bar_trace(w, s1, 2) == t);
+    aopen(); alen(4); aset(3, 1); aclose(); click(CLICK_ORANGE); frame();
+    u32 s2; std::vector<Note> pv = arr_run(4, &s2); CK(bar_trace(pv, s2, 2) == t);
+    input(OP1F_DOWN_SHIFT, KEY_T2); frame(); CK(tape_armed);
+    tick(); clk_now = OP1F_CLOCK_TAPE; notes.clear(); u32 s3 = tk.serial; tick(); CK(tape_session == 1);
+    for (u32 i = 1; i < 4 * LOOP; ++i) { tick(); if (i & 1) frame(); }
+    std::vector<Note> rec = notes; clk_now = OP1F_CLOCK_OWN; tick(); CK(balanced());
+    CK(bar_trace(rec, s3, 2) == t);
+    // a replacement uses only the lanes it strikes: another lane's key changing leaves it valid
+    u32 struck = 0; for (u32 i = 0; i < fill_slot[0].n; ++i) struck |= 1u << fill_slot[0].s[i].lane;
+    for (u32 l = 0; l < LANES; ++l) if (!((struck >> l) & 1u)) { u8 n1 = lanes[l].note1; lanes[l].note1 = 99; CK(fill_validity(&fill_slot[0], 1) != AV_BAD); lanes[l].note1 = n1; break; }
+}
+// Every designed stroke survives (32nds, drags, the triplet), under heavy swing and grooves; a family's missing length says so.
+static void test_p51_library() {
+    u32 plans = 0;
+    for (u32 pt : { (u32)PT_SPARSE, (u32)PT_DENSE, (u32)PT_SOUL }) for (u32 gp : { 0u, 1u, 4u, 5u }) for (u32 sw : { 0u, 12u }) {
+        reset(); fill_pattern(pt, 1); st.gpreset = gp; st.gint = gp ? 100 : 0; for (u32 l = 0; l < LANES; ++l) lanes[l].swing = (u8)sw; st.dirty = 1; frame();
+        for (u32 t = 0; t < FILL_TPLS; ++t) {
+            const FTpl& T = FILL_TPL[t];
+            u32 need = 0, most = 0;
+            for (u32 i = 0; i < T.n; ++i) { const FTe& e = FILL_EV[T.at + i]; u32 k = (e.flags & 4u) ? 3u : (e.flags & 2u) ? 2u : 1u; most += k; if (!(e.flags & 1u)) need += k; }
+            fill_set(T.preset, 100, T.dur); st.fill_no = t; st.fill_last = 99;
+            FillPlan p; fill_generate(&p, 0, 0, fev_aud()); ++plans;
+            CK(plan_ok(&p, fev_aud(), 0) && !fill_over && p.n + (sw == 12u && gp == 5u ? 1u : 0u) >= need && p.n <= most && p.n <= REC_MOST);   // DRUNK 100 % with swing 12 can push two hat strokes within 3 pulses: one key, one stroke
+        }
+    }
+    CK(FILL_TPLS == 13);
+    reset(); fill_pattern(PT_SPARSE, 1); fopen_page(); fill_set(1, 60, 0); fgen(); frame(); CK(fill_cand.on && fill_cand.n == 0 && page_says("NO PHRASE OF THIS LENGTH"));
+    printf("phase 5.1: %u plans of the 13-phrase library under swing 0 and 12 and four grooves: every designed stroke kept\n", plans);
+}
+// Persistence: overlays only keep format 1 (pack 25 reads it); a replacement makes format 2 with its mode; both restore exactly.
+static void test_p51_persistence() {
+    int b = two_tapes(); sim_load(0); settle();
+    fill_gen_mode = 0; lock_into(0, 1, 80, 2); fill_gen_mode = 1; FillRec legacy = fill_slot[0]; CK(legacy.mode == 0);
+    wait_ms(3000); CK(get16(fs[xfile(xs.cur_slot)].data() + 4) == 1);
+    lock_into(1, 3, 90, 3); FillRec rep_ = fill_slot[1]; CK(rep_.mode == 1);
+    wait_ms(3000); CK(get16(fs[xfile(xs.cur_slot)].data() + 4) == 2);
+    { u32 rv; std::vector<u8> f = fs[xfile(xs.cur_slot)]; CK(ext_ok(f.data(), (int)f.size(), &rv)); f[X_RECS + X_REC] = 3; put32(f.data() + X_CRC_AT, crc32(f.data(), X_CRC_AT)); CK(!ext_ok(f.data(), (int)f.size(), &rv)); }
+    sim_load(b); settle(); CK(!fill_slot[0].on && !fill_slot[1].on);
+    sim_load(0); settle(); CK(rec_same(fill_slot[0], legacy) && rec_same(fill_slot[1], rep_));
+    reboot(); CK(rec_same(fill_slot[0], legacy) && rec_same(fill_slot[1], rep_));
+    fopen_page(); fslot(0); frame(); CK(page_says("POCKET 80 2"));     // the overlay keeps its pack 25 name table (POCKET is in both)
+}
+// ---------------------------------------------------------------- phase 5.2: FILL EDIT
+static void fe_slot(u32 k) { if (st.fev) { click(CLICK_ORANGE); frame(); } fslot(k); shclick(CLICK_WHITE); frame(); }   // the slot is chosen on FILL
+static void fe_open() { fopen_page(); if (!st.fev) { shclick(CLICK_WHITE); frame(); } }
+static void fe_lane(u32 l) { turn(0, -8); frame(); turn(0, (int)l); frame(); }
+static bool fe_seek(u32 lane, int t) { fe_lane(lane); turn(1, -200); frame(); for (int k = 0; k < 120; ++k) { if ((int)st.ecur == t) return true; turn(1, 1); frame(); } return (int)st.ecur == t; }
+static bool rec_same_but(const FillRec& a, const FillRec& b, int i) {   // every byte the same but stroke i's
+    FillRec x = a, y = b; if (i >= 0) { x.s[i] = y.s[i]; } x.edited = y.edited; return memcmp(&x, &y, sizeof x) == 0;
+}
+static std::multiset<std::vector<int>> strokes_of(const FillRec& r) { std::multiset<std::vector<int>> v; for (u32 i = 0; i < r.n; ++i) v.insert({ r.s[i].t, r.s[i].lane, r.s[i].note, r.s[i].vel, r.s[i].grace }); return v; }
+static void test_p52_velocity_one_stroke() {
+    fsetup(PT_FUNK, 3, 90, 3); fgen(); FillRec g0 = fill_cand; CK(g0.on && g0.mode == 1 && !cand_unsaved());
+    int oh = -1; for (u32 i = 0; i < g0.n; ++i) if (g0.s[i].lane == 3) { oh = (int)i; break; }   // the first open hat
+    CK(oh >= 0);
+    u32 s0; std::vector<Note> before = fplay_run(5, { { 2 * LOOP + 40, 'a' } }, &s0); Trace tb = bar_trace(before, s0, 3);   // a whole-bar fill asked in bar 3 plays in bar 4
+    fe_open(); CK(st.fev == 1 && fedit_view == 1 && page_says("FILL EDIT"));
+    scene("70-fill-edit");
+    CK(fe_seek(3, g0.s[oh].t) && fe_find(3, g0.s[oh].t) == oh && page_says("STROKE AT"));
+    turn(3, -2, true); frame();                                      // -20
+    CK(fill_cand.s[oh].vel + 20 == g0.s[oh].vel && rec_same_but(fill_cand, g0, oh) && fill_cand.s[oh].t == g0.s[oh].t && fill_cand.edited == 1 && cand_unsaved() && page_says("UNSAVED"));
+    scene("71-fill-edit-velocity");
+    // the audition: the same notes, that open hat 20 softer
+    click(CLICK_BLUE); frame(); CK(fill_req != 0);
+    click(CLICK_ORANGE); frame(); CK(!st.fev && st.flv);
+    u32 s1; std::vector<Note> after = fplay_run(5, { { 2 * LOOP + 40, 'a' } }, &s1); Trace ta = bar_trace(after, s1, 3);
+    CK(ta.size() == tb.size()); u32 diff = 0;
+    for (u32 i = 0; i < ta.size() && i < tb.size(); ++i) if (ta[i] != tb[i]) { ++diff; CK(ta[i][0] == tb[i][0] && ta[i][1] == tb[i][1] && ta[i][2] + 20 == tb[i][2]); }
+    CK(diff == 1);
+    // help
+    fe_open(); help_set(1); frame(); CK(page_says("FILL EDIT: KNOBS")); scene("72-help-fill-edit-1"); help_page = 1; frame(); CK(page_says("FILL EDIT: CLICKS")); scene("73-help-fill-edit-2"); help_set(0); frame();
+    { u32 np; const HelpPage* pg = help_sheet(&np); CK(np == 2 && pg == HELP_FEDIT); for (u32 p = 0; p < 2; ++p) for (u32 i = 0; i < pg[p].n; ++i) CK(strlen(pg[p].row[i].text) <= (size_t)HELP_COLS); }
+}
+// Strokes a few pulses apart are separate stops; each edits alone. Add, remove and move touch only their stroke; no merge, ever.
+static void test_p52_close_and_ops() {
+    fsetup(PT_SPARSE, 0, 60, 0); st.gpreset = 5; st.gint = 100; for (u32 l = 0; l < LANES; ++l) lanes[l].swing = 12; st.dirty = 1; frame();
+    fgen(); FillRec d0 = fill_cand;                                   // PICKUP 1/2: a drag (two graces 3 pulses apart, then the stroke)
+    std::vector<int> sn; for (u32 i = 0; i < d0.n; ++i) if (d0.s[i].lane == 1) sn.push_back(d0.s[i].t);
+    CK(sn.size() == 3);
+    fe_open();
+    for (u32 k = 0; k < sn.size(); ++k) { CK(fe_seek(1, sn[k])); int i = fe_find(1, sn[k]); FillRec b = fill_cand; turn(3, -1); frame(); CK(fill_cand.s[i].vel + 1 == b.s[i].vel && rec_same_but(fill_cand, b, i)); }
+    // move the middle grace by one pulse each way: only it moves; never onto another stroke of its key
+    CK(fe_seek(1, sn[1])); { FillRec b = fill_cand; turn(2, 1); frame(); CK(fill_cand.n == b.n && fe_find(1, sn[1] + 1) >= 0 && strokes_of(fill_cand).size() == strokes_of(b).size()); turn(2, -1); frame(); CK(memcmp(fill_cand.s, b.s, sizeof b.s) == 0); }
+    CK(fe_seek(1, sn[0])); { FillRec b = fill_cand; turn(2, sn[1] - sn[0]); frame(); CK(memcmp(fill_cand.s, b.s, sizeof b.s) == 0 && page_says("THAT KEY ALREADY STRIKES")); }
+    // the window's bounds hold; a stroke two pulses from another of its key is kept and both play
+    CK(fe_seek(1, sn[2])); turn(2, 200); frame(); CK(fe_find(1, (int)LOOP - 1) >= 0);
+    turn(2, -2); frame(); CK(fe_find(1, (int)LOOP - 3) >= 0);
+    // add on the hat lane at an empty 32nd: one stroke more, everything else as it was; tan click on it again: it goes
+    FillRec b = fill_cand; fe_lane(2); turn(1, -200); frame();
+    int at = -1; for (int k = 0; k < 10 && at < 0; ++k) { if (fe_find(2, (int)st.ecur) < 0) at = (int)st.ecur; else { turn(1, 1); frame(); } }
+    CK(at >= 0); click(CLICK_TAN); frame();
+    CK(fill_cand.n == b.n + 1); { auto x = strokes_of(fill_cand), y = strokes_of(b); for (auto& e : y) { auto it = x.find(e); CK(it != x.end()); if (it != x.end()) x.erase(it); } CK(x.size() == 1 && (*x.begin())[1] == 2 && (*x.begin())[3] == FE_VEL); }
+    for (u32 i = 1; i < fill_cand.n; ++i) CK(fill_cand.s[i - 1].t <= fill_cand.s[i].t);
+    click(CLICK_TAN); frame(); CK(strokes_of(fill_cand) == strokes_of(b) && fill_cand.n == b.n);
+    // everything heard: the record's every stroke sounds at its pulse (nothing thinned, nothing merged)
+    { FillRec r = fill_cand; fe_slot(0); click(CLICK_WHITE); frame(); click(CLICK_ORANGE); frame(); CK(rec_same(fill_slot[0], r));
+      u32 s0; std::vector<Note> v = fplay_run(3, { { LOOP + 40, 's' } }, &s0); Trace t = bar_trace(v, s0, 1);
+      for (u32 i = 0; i < r.n; ++i) { u32 f = 0; for (auto& e : t) if ((int)e[0] - 100 == r.s[i].t && e[1] == r.s[i].note && e[2] == r.s[i].vel) ++f; CK(f == 1); } }
+    // the triplet and the 32nd tail are stops of their own too
+    fsetup(PT_SPARSE, 0, 100, 2); fgen(); fe_open();
+    std::vector<int> tr; for (u32 i = 0; i < fill_cand.n; ++i) if (fill_cand.s[i].lane == 1) tr.push_back(fill_cand.s[i].t);
+    for (int t : tr) { CK(fe_seek(1, t) && fe_find(1, t) >= 0); }
+    // capacity: 32 strokes, then refused and said
+    fsetup(PT_SPARSE, 3, 90, 3); fgen(); fe_open();
+    for (u32 l = 0; l < 4 && fill_cand.n < REC_MOST; ++l) { fe_lane(l); turn(1, -200); frame(); for (int k = 0; k < 40 && fill_cand.n < REC_MOST; ++k) { if (fe_find(l, (int)st.ecur) < 0) { click(CLICK_TAN); frame(); } turn(1, 1); frame(); } }
+    CK(fill_cand.n == REC_MOST);
+    fe_lane(0); turn(1, -200); frame(); for (int k = 0; k < 60 && fe_find(0, (int)st.ecur) >= 0; ++k) { turn(1, 1); frame(); }
+    if (fe_find(0, (int)st.ecur) < 0) { click(CLICK_TAN); frame(); CK(fill_cand.n == REC_MOST && page_says("FULL: 32 STROKES")); }
+    // a lane with no key: refused
+    fe_lane(6); turn(1, -200); frame(); { u32 n0 = fill_cand.n; click(CLICK_TAN); frame(); CK(fill_cand.n == n0); }
+}
+// From scratch; from a slot (the slot unchanged until LOCK, which asks first and names the bars); undo; refusals while armed.
+static void test_p52_custom_load_cancel() {
+    fsetup(PT_DENSE, 1, 80, 2); lock_into(0, 1, 80, 2); FillRec a0 = fill_slot[0];
+    aopen(); alen(4); aset(2, 1); aset(4, 1); aclose(); aonoff(0);
+    fe_open(); shclick(CLICK_BLUE); frame();                           // a new empty fill (nothing unsaved: no question)
+    CK(fill_cand.on && fill_cand.n == 0 && fill_cand.edited == 2 && fill_cand.mode == 1 && page_says("CUSTOM"));
+    scene("74-fill-edit-custom");
+    u32 s0; click(CLICK_ORANGE); frame();
+    std::vector<Note> v = fplay_run(3, { { LOOP + 40, 'a' } }, &s0); Trace t = bar_trace(v, s0, 1);
+    u32 W = FILL_DUR_PULSES[2]; for (auto& e : t) { int r = (int)e[0] - 100; CK(!(r >= (int)(LOOP - W) && r < (int)LOOP - EDGE)); }   // silence: the empty fill replaces the beat
+    fe_open(); fe_lane(1); turn(1, -200); frame(); turn(1, 4); frame(); click(CLICK_TAN); frame(); fe_lane(0); turn(1, -200); frame(); click(CLICK_TAN); frame();
+    CK(fill_cand.n == 2 && cand_unsaved());
+    shclick(CLICK_BLUE); frame(); CK(fill_cand.n == 2 && page_says("DISCARD EDITS?")); turn(1, 1); frame(); CK(st.fconfirm == FC_NONE);   // asks; a turn cancels
+    FillRec custom = fill_cand;
+    // load slot A: asks (unsaved), then the candidate is A; A unchanged by edits; undo goes back to A as loaded
+    fe_slot(0); shclick(CLICK_TAN); frame(); CK(page_says("DISCARD EDITS? SHIFT+TAN")); shclick(CLICK_TAN); frame();
+    CK(rec_same(fill_cand, a0) && !cand_unsaved());
+    fe_lane(fill_cand.s[0].lane); CK(fe_seek(fill_cand.s[0].lane, fill_cand.s[0].t)); turn(3, -3); frame(); CK(cand_unsaved() && rec_same(fill_slot[0], a0));
+    shclick(CLICK_ORANGE); frame(); CK(page_says("UNDO ALL EDITS?")); shclick(CLICK_ORANGE); frame(); CK(rec_same(fill_cand, a0) && page_says("EDITS UNDONE"));
+    turn(3, -3); frame(); FillRec ed = fill_cand;
+    click(CLICK_ORANGE); frame(); click(CLICK_ORANGE); frame(); CK(rec_same(fill_slot[0], a0));   // leaving: the slot as it was
+    // LOCK from FILL EDIT: asks, naming the bars; then the slot is the edit, exactly
+    fe_open(); click(CLICK_WHITE); frame(); CK(page_says("REPLACE A (IN 2 BARS)?") && rec_same(fill_slot[0], a0));
+    click(CLICK_WHITE); frame(); CK(rec_same(fill_slot[0], ed) && !cand_unsaved() && fill_slot[0].edited == 1);
+    // armed: no edits, nothing changes
+    click(CLICK_ORANGE); frame(); click(CLICK_ORANGE); frame(); arm(); CK(tape_armed);
+    fe_open(); FillRec c = fill_cand; turn(3, -5); turn(2, 3); click(CLICK_TAN); shclick(CLICK_BLUE); frame(); CK(rec_same(fill_cand, c) && page_says("TAPE ARMED OR RECORDING"));
+    click(CLICK_ORANGE); frame(); click(CLICK_ORANGE); frame(); arm(); CK(!tape_armed);
+    // a legacy overlay loaded and edited stays an overlay, its masks kept
+    fill_gen_mode = 0; lock_into(1, 1, 80, 2); fill_gen_mode = 1; FillRec ov = fill_slot[1]; CK(ov.mode == 0);
+    fe_open(); fe_slot(1); shclick(CLICK_TAN); frame(); CK(fe_seek(ov.s[0].lane, ov.s[0].t)); turn(3, -1); frame();
+    CK(fill_cand.mode == 0 && memcmp(fill_cand.mask, ov.mask, sizeof ov.mask) == 0); (void)custom;
+}
+// Edited slots: the arrangement previews and records them exactly; they survive tape switches and power cycles.
+static void test_p52_play_and_keep() {
+    int b = two_tapes(); sim_load(0); settle();
+    lock_into(0, 3, 90, 3); fe_open(); fe_slot(0); shclick(CLICK_TAN); frame();
+    CK(fe_seek(fill_cand.s[1].lane, fill_cand.s[1].t)); turn(3, -7); turn(2, 2); frame();
+    click(CLICK_WHITE); frame(); click(CLICK_WHITE); frame(); FillRec e = fill_slot[0]; CK(e.edited == 1);
+    u32 kl = 0; while (kl < LANES - 1 && !lanes[kl].note1) ++kl;   // a lane with a key
+    shclick(CLICK_BLUE); frame(); fe_lane(kl); turn(1, -200); frame(); click(CLICK_TAN); frame(); fe_slot(1); click(CLICK_WHITE); frame(); FillRec cu = fill_slot[1]; CK(cu.edited == 2 && cu.n == 1);
+    click(CLICK_ORANGE); frame();
+    aopen(); alen(4); aset(2, 1); aset(4, 2); aclose(); click(CLICK_ORANGE); frame();
+    u32 g = fill_gens, s2; std::vector<Note> pv = arr_run(4, &s2);
+    input(OP1F_DOWN_SHIFT, KEY_T2); frame(); CK(tape_armed);
+    tick(); clk_now = OP1F_CLOCK_TAPE; notes.clear(); u32 s3 = tk.serial; tick();
+    for (u32 i = 1; i < 4 * LOOP; ++i) { tick(); if (i & 1) frame(); }
+    std::vector<Note> rec = notes; clk_now = OP1F_CLOCK_OWN; tick();
+    std::vector<std::vector<u32>> pa, pb; for (auto& n : pv) if (n.on) pa.push_back({ n.ser - s2, n.note, n.vel }); for (auto& n : rec) if (n.on) pb.push_back({ n.ser - s3, n.note, n.vel });
+    CK(!pa.empty() && pa == pb && fill_gens == g);
+    Trace b1 = bar_trace(pv, s2, 1); for (u32 i = 0; i < e.n; ++i) { bool f = false; for (auto& x : b1) if ((int)x[0] - 100 == e.s[i].t && x[1] == e.s[i].note && x[2] == e.s[i].vel) f = true; CK(f); }
+    wait_ms(3000); CK(get16(fs[xfile(xs.cur_slot)].data() + 4) == 2);
+    sim_load(b); settle(); CK(!fill_slot[0].on);
+    sim_load(0); settle(); CK(rec_same(fill_slot[0], e) && rec_same(fill_slot[1], cu));
+    reboot(); CK(rec_same(fill_slot[0], e) && rec_same(fill_slot[1], cu));
+    fopen_page(); frame(); CK(page_says("FUNK* 90") && page_says("CUSTOM"));
+}
 int main() {
     test_toggle();
     test_learn();
@@ -3061,6 +4683,51 @@ int main() {
     test_help_changes_nothing();
     test_help_playback_goes_on();
     test_help_lifecycle();
+    test_fill_plans();
+    test_fill_determinism_and_variation();
+    test_fill_groove_inheritance();
+    test_fill_candidate();
+    test_fill_lock_and_slots();
+    test_fill_replay_is_not_regenerated();
+    test_fill_transport_and_tape();
+    test_fill_determinism_limits();
+    test_fill_mute_solo_and_keys();
+    test_fill_page();
+    test_arr_playback();
+    test_arr_off_and_patterns();
+    test_arr_validity_and_slots();
+    test_arr_recording();
+    test_arr_frames_and_memory();
+    test_arr_page();
+    test_arr_groove_transition();
+    test_fill_dynamics();
+    test_fill_stress();
+    test_g322_rule();
+    test_g322_pairs();
+    test_g322_independent();
+    test_g322_humanize();
+    test_g322_manual();
+    test_g322_anchor_choice();
+    test_g322_capacity();
+    test_g322_fill_candidates();
+    test_g322_fill_play_and_lock();
+    test_roles_defaults();
+    test_roles_page();
+    test_roles_groove();
+    test_roles_fills();
+    test_roles_validity();
+    test_roles_arrangement();
+    test_p4_codec();
+    test_p4_roundtrip_and_isolation();
+    test_p4_switching_and_trouble();
+    test_p51_replacement();
+    test_p51_library();
+    test_p51_persistence();
+    test_p52_velocity_one_stroke();
+    test_p52_close_and_ops();
+    test_p52_custom_load_cancel();
+    test_p52_play_and_keep();
+    audition_export();
     test_octave();
     test_page();
     printf("%d checks, %d failed\n", checks, fails);

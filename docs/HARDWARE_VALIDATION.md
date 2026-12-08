@@ -7,6 +7,10 @@ All hardware testing was done by the author on one OP-1 Field running OS 1.7.3 w
 - Phase 7.4: copy and paste work.
 - Release candidate 2 (pack 17, the distributed file): the simplified display, first-use legend and page consistency; native drum recording with Endless, rewind scrubbing, playback of the new take, and POCKET tape recording on the tape that had shown the audio problem ([audio-suppression-investigation.md](audio-suppression-investigation.md)).
 
+## v1.1.0 rounds (author-reported)
+- Fill engine and dynamics (two rounds), generate / audition / lock (31 of 31 passed), arrangement and recording (25 of 35, then the remaining warning and Help checks), the groove-correction listen, context-aware groove (23 passed, 12 unmarked), lane roles (22 passed, 17 untested), per-tape persistence (approved after extended use; workflows not reported one by one), replacement fills and the 70–80 BPM library (all 5 workflows passed), FILL EDIT (approved; two of five workflows not individually verified).
+- A brief tape-audio check (playback and scrubbing) was part of every round.
+
 ## Not tested for v1.0.0
 On the author's decision (2026-12-06) v1.0.0 is released without these checks; they are not passed and not failed. [HARDWARE_CHECKLIST.md](HARDWARE_CHECKLIST.md) remains for anyone who wants to run them.
 - Patterns saved before the older 5.1 and diagnostic builds still loading intact.
@@ -17,4 +21,4 @@ On the author's decision (2026-12-06) v1.0.0 is released without these checks; t
 - Power loss during a save.
 
 ## Host tests
-21,215,316 checks pass on a computer (`tests/run.sh`). They cover the logic only.
+22,303,531 checks pass on a computer for v1.1.0 (`tests/run.sh`; 21,215,316 for v1.0.0). They cover the logic only.

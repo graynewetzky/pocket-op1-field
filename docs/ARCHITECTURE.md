@@ -210,3 +210,10 @@ The owner table and live-key rule, matching ups by key place, note-offs before n
 ## Host tests
 
 `sh examples/pocket/tests/run.sh` compiles the real `pocket.cpp` against a stub that enforces the base's note rules (duplicate note-on and unmatched note-off are refused) and records every note with its pulse. A simulated tape with keeps (`changed` at the next frame, values reaching the tape only when the unit saves it, copies carrying the original's value) runs the per-tape code as shipped. Covered: per-tape persistence (switching, copies, power cycles, ids, locks, splits, storage failures), step toggling, learn mapping, ordering, simultaneous and merged hits, retrigger, velocity, microtiming, lane offset, swing, EARLY and LATE hits, transport, gaps and restarts, edits while playing, live-key collisions, 300 random patterns against an independent reference, and page geometry. `POCKET_PREVIEW_DIR=<folder outside the repository>` writes the page previews.
+
+## v1.1 additions
+
+- **Fills:** `fill_generate` builds a fill from the phrase templates (`src/fills/templates.txt`, compiled into `src/pocket_fills.h`) with the pattern's groove, once. The result is a resolved record: up to 32 strokes in pulses from the bar's start, each with its lane, key, velocity and kind. Auditions, slots, the arrangement and the tape all play records through `tick`. Nothing is generated during playback. A replacement record (v1.1.0's) silences every pattern hit whose step lies in its window, or that the timing pulls into it; an overlay record (earlier builds) masks the steps it lists.
+- **FILL EDIT** edits the candidate record's strokes directly. LOCK copies it into a slot.
+- **Roles:** one byte a lane. The groove's tables, the step anchors (a sounding snare, else kick, leads a shared step) and the fill engine all read the roles.
+- **Storage:** a second A/B file pair per tape (`t<id>xa.bin`, `t<id>xb.bin`, CRC-checked) holds the roles, the arrangement and the four slots. It is written by the same rules as the pattern pair, which is unchanged.
