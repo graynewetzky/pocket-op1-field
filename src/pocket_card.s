@@ -22,7 +22,7 @@ op1f_card_pocket_level:
 .global op1f_card_pocket
 .type op1f_card_pocket, STT_OBJECT
 op1f_card_pocket:
-    .long 0x44524143, 64, 7, 27
+    .long 0x44524143, 64, 7, 29
     .ascii "pocket"
     .fill 10, 1, 0
     .long pocket_frame

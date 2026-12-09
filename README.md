@@ -17,9 +17,9 @@ POCKET adds a step sequencer to the drum engine: program a pattern on a 16-step 
 <!-- download -->
 ## Download POCKET
 
-**[Download POCKET v1.1.0 (pocket-v1.1.0.zip) from the latest release](https://github.com/graynewetzky/pocket-op1-field/releases/latest)**
+**[Download POCKET v1.1.1 (pocket-v1.1.1.zip) from the latest release](https://github.com/graynewetzky/pocket-op1-field/releases/latest)**
 
-Download the file named **`pocket-v1.1.0.zip`** under "Assets" on that page, and follow [INSTALLATION.md](INSTALLATION.md). The "Source code (zip)" and "Source code (tar.gz)" links GitHub adds to every release are for programmers and are **not** the installation package. You do not need any programming tools to install POCKET.
+Download the file named **`pocket-v1.1.1.zip`** under "Assets" on that page, and follow [INSTALLATION.md](INSTALLATION.md). The "Source code (zip)" and "Source code (tar.gz)" links GitHub adds to every release are for programmers and are **not** the installation package. You do not need any programming tools to install POCKET.
 <!-- /download -->
 
 ## Features
@@ -47,7 +47,7 @@ Download the file named **`pocket-v1.1.0.zip`** under "Assets" on that page, and
 
 ## Download and install
 
-1. Download `pocket-v1.1.0.zip` from the Releases page and check it against the published checksum.
+1. Download `pocket-v1.1.1.zip` from the Releases page and check it against the published checksum.
 2. Back up your `packs` folder and your `pocket` folder (if you have one) from the unit.
 3. Copy `pocket.pack` into the unit's `packs` folder (disk mode, or the open-field install page), then restart.
 4. Choose the **drum** engine, open the sequencer screen, pick **pocket** at the end of the list and switch it on.
@@ -70,7 +70,7 @@ Hold **help** at any time for the controls of the page you are on. Full list: [d
 
 ## Known limitations
 
-Some hardware checks were not individually verified, for v1.0.0 and for v1.1.0 (see [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md)). A soloed lane can sound slightly different in time from the full beat on steps it shares with the snare or kick; pattern steps stay editable while recording. Drum engine only; 4/4; no ratchets or live recording of hits; the unit's octave keys alter drum sounds and POCKET can only lock them on its own page. An intermittent loss of audio while the tape ran was observed during development and could not be reproduced afterwards with the unchanged release; it remains under observation ([details](docs/audio-suppression-investigation.md)). Full list: [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md).
+Some hardware checks were not individually verified, for v1.0.0, v1.1.0 and v1.1.1 (see [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md)). A soloed lane can sound slightly different in time from the full beat on steps it shares with the snare or kick; pattern steps stay editable while recording. Drum engine only; 4/4; no ratchets or live recording of hits; the unit's octave keys alter drum sounds and POCKET can only lock them on its own page. An intermittent loss of audio while the tape ran was observed during development and could not be reproduced afterwards with the unchanged release; it remains under observation ([details](docs/audio-suppression-investigation.md)). Full list: [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md).
 
 ## Support and bug reports
 

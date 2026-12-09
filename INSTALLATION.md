@@ -1,4 +1,4 @@
-# Installing POCKET v1.1.0
+# Installing POCKET v1.1.1
 
 > **Important — Use at Your Own Risk**
 >
@@ -30,7 +30,7 @@ An OP-1 Field running the open-field firmware (OS 1.7.3) with `base.pack` instal
 
 ## Update from an earlier POCKET build
 
-Replace the old `pocket.pack` with the new file and reboot. Your tapes' patterns live in a separate folder and are never deleted or changed by the update: v1.1.0 reads every pattern saved by v1.0.0 unchanged, with the same keys and groove. Each tape starts v1.1.0 with the default lane roles, empty fill slots and no arrangement.
+Replace the old `pocket.pack` with the new file and reboot. Your tapes' patterns live in a separate folder and are never deleted or changed by the update: v1.1.1 reads every pattern saved by v1.0.0 or v1.1.0 unchanged, with the same keys and groove. Each tape starts v1.1.1 with the default lane roles, empty fill slots and no arrangement.
 
 **Going back to v1.0.0** (downgrade): v1.0.0 reads every pattern v1.1.0 saved (the pattern files did not change). It does not know fills, roles or arrangements, which v1.1.0 keeps in a second pair of files per tape (`t<id>xa.bin`, `t<id>xb.bin`). Those files stay in the folder untouched, and v1.1.0 finds them again if you reinstall it.
 

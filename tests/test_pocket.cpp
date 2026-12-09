@@ -144,7 +144,7 @@ static void forget_memory() {
     memset(&st, 0, sizeof st);
     memset(&ps, 0, sizeof ps);
     persist_ready = 0;
-    memset(&tp, 0, sizeof tp); memset(&L, 0, sizeof L); memset((void*)kq, 0, sizeof kq); kq_n = 0; split_clicks = 0; tape_lock_pub = 0;
+    memset(&tp, 0, sizeof tp); memset(&L, 0, sizeof L); memset((void*)kq, 0, sizeof kq); kq_n = 0; split_clicks = split_ok = split_cancel = split_ask_pub = 0; tape_lock_pub = 0;
     pend_set = false; told.clear();
     if (boot_told) { load_unseen = true; told.push_back(OP1F_KEPT_LOADED); } else load_unseen = false;
     memset(lanes, 0, sizeof lanes);
@@ -158,14 +158,14 @@ static void forget_memory() {
     fill_started = fill_done = fill_refused = fill_masked = fill_played = fill_cut = 0; memset(&fill_cand, 0, sizeof fill_cand); memset(fill_slot, 0, sizeof fill_slot);
     memset(arr_snap, 0, sizeof arr_snap); arr_next = 0; arr_cur = 0; arr_block_pub = arr_refusals = arr_started = arr_skipped = arr_active_pub = arr_bar_pub = 0;
     arr_view = click_arr = click_aclear = click_aonoff = turn_abar = turn_aslot = turn_alen = 0;
-    role_view = click_roles = turn_rlane = turn_rrole = 0; roles_default(); fill_gen_mode = 1; fedit_view = click_fedit = click_etog = click_enew = click_eload = click_erevert = turn_elane = turn_epos = turn_etime = turn_evel = 0; memset(&fill_orig, 0, sizeof fill_orig);
+    role_view = click_roles = turn_rlane = turn_rrole = 0; ask_pub = click_ok = click_cancel = click_undo = click_ehint = shift_key = 0; roles_default(); fill_gen_mode = 1; fedit_view = click_fedit = click_etog = click_enew = click_eload = click_erevert = turn_elane = turn_epos = turn_etime = turn_evel = 0; memset(&fill_orig, 0, sizeof fill_orig);
     notes.clear(); memset(active, 0, sizeof active); count_now = 0; clk_now = OP1F_CLOCK_OWN; jump_next = 0;
 }
 static void reset() {
     fs.clear(); read_answer = write_answer = writes = disk_now = 0;
     lwrites = read_bank_answer = write_bank_answer = write_only_ledger = 0;
     memset(&ps, 0, sizeof ps); persist_ready = 0;
-    memset(&tp, 0, sizeof tp); memset(&L, 0, sizeof L); memset((void*)kq, 0, sizeof kq); kq_n = 0; split_clicks = 0; tape_lock_pub = 0;
+    memset(&tp, 0, sizeof tp); memset(&L, 0, sizeof L); memset((void*)kq, 0, sizeof kq); kq_n = 0; split_clicks = split_ok = split_cancel = split_ask_pub = 0; tape_lock_pub = 0;
     tapes.assign(1, { false, "" }); cur = 0; pend_set = false; pend.clear(); get_answer = set_answer = sets_done = 0; save_on_switch = false;
     told.clear(); told.push_back(OP1F_KEPT_LOADED); load_unseen = true; boot_told = true;
     pocket_run(DRUM, OP1F_RUN_STOP);
@@ -184,7 +184,7 @@ static void reset() {
     fill_started = fill_done = fill_refused = fill_masked = fill_played = fill_cut = 0; memset(&fill_cand, 0, sizeof fill_cand); memset(fill_slot, 0, sizeof fill_slot);
     memset(arr_snap, 0, sizeof arr_snap); arr_next = 0; arr_cur = 0; arr_block_pub = arr_refusals = arr_started = arr_skipped = arr_active_pub = arr_bar_pub = 0;
     arr_view = click_arr = click_aclear = click_aonoff = turn_abar = turn_aslot = turn_alen = 0;
-    role_view = click_roles = turn_rlane = turn_rrole = 0; roles_default(); fill_gen_mode = 1; fedit_view = click_fedit = click_etog = click_enew = click_eload = click_erevert = turn_elane = turn_epos = turn_etime = turn_evel = 0; memset(&fill_orig, 0, sizeof fill_orig);
+    role_view = click_roles = turn_rlane = turn_rrole = 0; ask_pub = click_ok = click_cancel = click_undo = click_ehint = shift_key = 0; roles_default(); fill_gen_mode = 1; fedit_view = click_fedit = click_etog = click_enew = click_eload = click_erevert = turn_elane = turn_epos = turn_etime = turn_evel = 0; memset(&fill_orig, 0, sizeof fill_orig);
     hits_played = refused = collisions = merged_live = merged_play = voice_full = gaps = resyncs = late_skipped = comp_played = q_lost = pulse_cut = 0;
     notes.clear(); memset(active, 0, sizeof active); stub_refusals = 0; count_now = 0; clk_now = OP1F_CLOCK_OWN; jump_next = 0;
     tape_starts = tape_stops = sessions = tape_jumps = arm_toggles = 0;
@@ -596,6 +596,9 @@ static void test_worst_case() {
 
 // ---------------------------------------------------------------- phase 2.1: mute and solo
 static void shclick(u32 k) { input(OP1F_DOWN_SHIFT, k); }
+static void q_ok() { ms_now += Q_GUARD_MS; click(CLICK_BLUE); frame(); }   // pack 28: a question's OK (a dark blue click after the guard)
+static void fok() { if (st.q) q_ok(); }                          // OK, if a question is up
+static void sht3() { input(OP1F_DOWN_SHIFT, KEY_T3); frame(); }    // Shift + T3: undo (asks)
 static void mute_sel() { shclick(CLICK_BLUE); frame(); }
 static void solo_sel() { shclick(CLICK_TAN); frame(); }
 static void mute_lane(u32 l) { goto_lane(l); mute_sel(); }
@@ -1465,10 +1468,11 @@ static void test_pertape_rapid() {
     u32 w = writes; frame(); frame(); frame();
     CK(tp.st == TS_LOCK && tp.why == TL_AMBIG && tp.amb_id == idb && persist_ready == 0);
     wait_ms(1000); CK(writes == w);
-    frame(); CK(page_says("ID LOCK") && page_says("TWICE"));
+    frame(); CK(page_says("ID LOCK") && page_says("SHIFT + TAN CLICK: GIVE IT ITS OWN COPY (ASKS)"));
     CK(key(3, true) == 0); key(3, false); CK(input(OP1F_DOWN, KEY_T2) == 0);   // the unit's keys meanwhile
-    shclick(CLICK_TAN); frame(); CK(tp.st == TS_LOCK);                  // one click is not enough
-    shclick(CLICK_TAN); settle();
+    shclick(CLICK_TAN); frame(); CK(tp.st == TS_LOCK);                  // one click only asks (pack 29)
+    shclick(CLICK_TAN); frame(); CK(tp.st == TS_LOCK);                  // and a second never answers
+    click(CLICK_BLUE); settle();
     CK(persist_ready && tp.bank != idb && tp.bank != ida && !tp.conf && all_bytes() == want[1]);   // its own copy of B's pattern
     u32 split = tp.bank;
     CK((lflags(split) & LF_CLONE) && L.e[ledger_ix(split)].aux == idb);
@@ -1570,7 +1574,7 @@ static void test_pertape_race_and_orphans() {
     tapes.push_back({ false, "" }); int b = (int)tapes.size() - 1;
     std::string v = pend; sim_load(b); tapes[b] = { true, v };          // A's pending value written into B's file
     settle(); CK(tp.st == TS_LOCK && tp.why == TL_AMBIG && tp.amb_id == x && persist_ready == 0);
-    shclick(CLICK_TAN); shclick(CLICK_TAN); settle();
+    shclick(CLICK_TAN); frame(); click(CLICK_BLUE); settle();
     CK(persist_ready && tp.bank != x && all_bytes() == P);               // B gets its own copy; A's bank is kept as it was
     CK(bank_holds(x, P));
     // an orphan: a change on a tape whose id could not be set yet, left: kept in a bank of its own that no tape is given
@@ -1613,7 +1617,7 @@ static void test_pertape_storage_trouble() {
     sim_copy(); wait_ms(12000);
     CK(tp.st == TS_LOCK && tp.why == TL_JOB && tp.amb_id == ida); frame(); CK(page_says("COPY FAILED"));
     write_bank_answer = 0;
-    shclick(CLICK_TAN); shclick(CLICK_TAN); settle();
+    shclick(CLICK_TAN); frame(); click(CLICK_BLUE); settle();
     CK(persist_ready && tp.bank != ida && all_bytes() == PA3);
     // a slow read of the tape's value (not now, for a while): waits, then goes on
     sim_load(b); get_answer = OP1F_NOT_NOW; wait_ms(1000); CK(tp.st == TS_READ && persist_ready == 0);
@@ -1686,7 +1690,7 @@ static bool same_sched(const Sched& a, const Sched& b) {
     for (u32 i = 0; i < a.n; ++i) if (memcmp(&a.hits[i], &b.hits[i], sizeof(Hit))) return false;
     return true;
 }
-static void gpage() { shclick(CLICK_WHITE); frame(); }
+static void gpage() { if (st.view) click(CLICK_ORANGE); else shclick(CLICK_WHITE); frame(); }   // opens with Shift + white, leaves with orange (pack 29)
 static void gopen() { if (!st.view) gpage(); }                          // the groove page, whether it was up or not
 static void gset(u32 p, u32 i) {                                        // on the groove page: the preset, then the intensity
     turn(0, -10); frame(); turn(0, (int)p); frame(); turn(1, -30); frame(); turn(1, (int)(i / 5)); frame();
@@ -1836,7 +1840,7 @@ static void test_groove_playback() {
 static void test_groove_page_and_data() {
     reset(); prog8(); frame();
     std::vector<u8> pat = pattern_bytes(); u32 lane = st.lane, step = st.step;
-    gpage(); CK(st.view == 1 && groove_view == 1); frame(); CK(page_says("GROOVE") && page_says("STRAIGHT") && page_says("SHIFT + WHITE CLICK: BACK"));
+    gpage(); CK(st.view == 1 && groove_view == 1); frame(); CK(page_says("GROOVE") && page_says("STRAIGHT") && page_says("ORANGE CLICK: BACK"));
     turn(0, 1); frame(); CK(st.gpreset == 1 && st.gint == 100);         // a preset from STRAIGHT at 0 %: 100 %
     turn(1, -3); frame(); CK(st.gint == 85); turn(1, -40); frame(); CK(st.gint == 0); turn(1, 40); frame(); CK(st.gint == 100);
     turn(0, 20); frame(); CK(st.gpreset == 6); turn(0, -20); frame(); CK(st.gpreset == 0 && st.gint == 100);
@@ -1845,8 +1849,8 @@ static void test_groove_page_and_data() {
     // pattern, the lane and the step stay
     turn(2, 5); turn(3, -7); turn(2, 3, true); turn(3, 3, true); turn(0, 1, true); turn(1, 1, true); frame();
     CK(st.htime == 25 && st.hvel == 0 && st.gpreset == 2 && st.gint == 100);
-    click(CLICK_BLUE); click(CLICK_TAN); click(CLICK_WHITE); click(CLICK_ORANGE); shclick(CLICK_BLUE); shclick(CLICK_TAN); shclick(CLICK_ORANGE); frame();
-    CK(st.hmode == H_LIVE); click(CLICK_ORANGE); frame(); CK(st.hmode == H_FIXED);
+    click(CLICK_BLUE); click(CLICK_TAN); click(CLICK_WHITE); shclick(CLICK_BLUE); shclick(CLICK_TAN); shclick(CLICK_WHITE); frame();
+    CK(st.hmode == H_LIVE && st.view == 1);   // (Shift + orange leaves since pack 29) click(CLICK_WHITE); frame(); CK(st.hmode == H_FIXED);
     turn(2, -5); frame(); CK(st.htime == 0);
     CK(pattern_bytes() == pat && st.lane == lane && st.step == step && learn_wait == 0 && st.bars == 1 && st.gpreset == 2);
     // keys play the drum here (live, sounding) and toggle nothing
@@ -1939,7 +1943,7 @@ static void test_hum_bypass() {
     hset(0, 60); CK(!same_sched(*live_sched, before));
     gset(3, 0); CK(!same_sched(*live_sched, before));                   // a preset at 0 %, humanized
     hset(0, 0); CK(same_sched(*live_sched, before));
-    click(CLICK_ORANGE); frame(); CK(st.hmode == H_LIVE && same_sched(*live_sched, before) && next_sched == 0);   // LIVE at 0 %: nothing either
+    click(CLICK_WHITE); frame(); CK(st.hmode == H_LIVE && same_sched(*live_sched, before) && next_sched == 0);   // LIVE at 0 %: nothing either
 }
 static void test_hum_independent_and_bounds() {
     reset();
@@ -2097,8 +2101,8 @@ static void test_hum_live_changes_and_controls() {
     CK(stp(0, 0, 2).micro == 3 && stp(0, 0, 2).vel == 90 && st.htime == 0 && st.hvel == 0 && st.hmode == H_FIXED);
     turn(2, 2, true); frame(); CK(lanes[0].swing == 2 && st.htime == 0);
     gpage(); turn(2, 4); turn(3, 6); frame(); CK(st.htime == 20 && st.hvel == 30 && stp(0, 0, 2).micro == 3 && stp(0, 0, 2).vel == 90);
-    turn(2, 3, true); turn(3, 3, true); click(CLICK_WHITE); click(CLICK_TAN); click(CLICK_BLUE); frame(); CK(st.htime == 20 && st.hvel == 30 && st.hmode == H_FIXED && lanes[0].swing == 2);
-    click(CLICK_ORANGE); click(CLICK_ORANGE); click(CLICK_ORANGE); frame(); CK(st.hmode == H_LIVE);   // three clicks: toggled once
+    turn(2, 3, true); turn(3, 3, true); click(CLICK_TAN); click(CLICK_BLUE); frame(); CK(st.htime == 20 && st.hvel == 30 && st.hmode == H_FIXED && lanes[0].swing == 2);
+    click(CLICK_WHITE); click(CLICK_WHITE); click(CLICK_WHITE); frame(); CK(st.hmode == H_LIVE && st.view == 1);   // three white clicks: toggled once (pack 28: white)
     turn(2, 40); turn(3, -40); frame(); CK(st.htime == 100 && st.hvel == 0);
     gpage(); CK(st.view == 0); turn(2, 1); frame(); CK(st.htime == 100 && stp(0, 0, 2).micro == 4);
 }
@@ -2106,7 +2110,7 @@ static void test_hum_persistence() {
     reset(); learn(0, 0); press(0); press(4); frame(); wait_ms(2500);
     std::string f1 = ps.cur_slot ? FB() : FA();
     for (u32 i = 2; i < 10; ++i) CK(fs[f1][F_HEAD + i] == 0);              // never humanized: the bytes phase 6.0 reads
-    gpage(); hset(40, 25); click(CLICK_ORANGE); frame(); wait_ms(2500);
+    gpage(); hset(40, 25); click(CLICK_WHITE); frame(); wait_ms(2500);
     std::string f2 = ps.cur_slot ? FB() : FA();
     u32 seed_a = st.hseed;
     CK(seed_a && fs[f2][F_HEAD + 2] == 40 && fs[f2][F_HEAD + 3] == 25 && fs[f2][F_HEAD + 4] == H_LIVE && fs[f2][F_HEAD + 5] == 0 && get32(fs[f2].data() + F_HEAD + 6) == seed_a);
@@ -2359,7 +2363,7 @@ static void test_prob_page_and_controls() {
     reset(); learn(0, 0); press(2); press(6); frame(); select_step(0);
     std::vector<u8> pat = pattern_bytes();
     CK(!page_says("STEP FX"));
-    fxpage(); CK(st.fxv == 1 && fx_view == 1 && st.view == 0); frame(); CK(page_says("STEP FX") && page_says("PROBABILITY") && page_says("KICK") && page_says("SHIFT + ORANGE CLICK: BACK") && page_says("HOLD HELP") && !page_says("RATCHET") && !page_says("LATER") && !page_says("RESERVED"));
+    fxpage(); CK(st.fxv == 1 && fx_view == 1 && st.view == 0); frame(); CK(page_says("STEP FX") && page_says("PROBABILITY") && page_says("KICK") && page_says("ORANGE CLICK: BACK") && page_says("HOLD HELP") && !page_says("RATCHET") && !page_says("LATER") && !page_says("RESERVED"));
     // the step: dark blue the lane, tan the step, Shift + tan the bar; white the probability, orange nothing
     turn(1, 2); frame(); CK(st.step == 2 && page_says("3"));
     turn(2, -3); frame(); CK(lanes[0].steps[2].cut == 3 && page_says("85%"));
@@ -2371,13 +2375,13 @@ static void test_prob_page_and_controls() {
     fxpage(); set_len(2); fxpage(); CK(st.fxv == 1);                                                      // (the length is the grid's: leave the page, set it, come back)
     turn(1, 1, true); frame(); CK(st.ebar == 1 && page_says("BAR 2/2")); turn(1, -1, true); frame(); CK(st.ebar == 0);
     turn(3, 5); turn(3, -5); turn(0, 1, true); turn(2, 1, true); frame(); CK(lanes[0].steps[2].cut == 10 && st.lane == 0 && st.bars == 2);   // orange and shifted turns: nothing
-    click(CLICK_BLUE); click(CLICK_TAN); click(CLICK_WHITE); click(CLICK_ORANGE); shclick(CLICK_BLUE); shclick(CLICK_TAN); shclick(CLICK_WHITE); frame();
+    click(CLICK_BLUE); click(CLICK_TAN); click(CLICK_WHITE); shclick(CLICK_BLUE); shclick(CLICK_TAN); shclick(CLICK_WHITE); frame();   // (the orange click goes back since pack 28)
     CK(st.fxv == 1 && st.view == 0 && learn_wait == 0 && lanes[0].mute == 0 && lanes[0].solo == 0 && lanes[0].steps[2].on == 1 && st.gpreset == 0);   // clicks: nothing here, no groove page
     notes.clear(); CK(key(0, true) == 1); key(0, false); frame(); CK(ons().size() == 1 && pattern_bytes()[0] == pat[0]);   // keys play the drum
     t2(); play(100); CK(transport == TR_PLAY); t3(); tick();
     // the groove page cannot open over it; this page cannot open over the groove page
     shclick(CLICK_WHITE); frame(); CK(st.view == 0 && st.fxv == 1); fxpage(); CK(st.fxv == 0);
-    gpage(); CK(st.view == 1); shclick(CLICK_ORANGE); frame(); CK(st.fxv == 0 && st.view == 1); gpage(); CK(st.view == 0);
+    gpage(); CK(st.view == 1); shclick(CLICK_ORANGE); frame(); CK(st.fxv == 0 && st.view == 0);   // pack 29: Shift + orange leaves GROOVE, never opens STEP FX over it
     // the grid's controls are as ever; its marks and hint
     goto_lane(0); select_step(2); frame(); CK(page_says("50%") && !page_says("SHIFT+ORANGE: FX"));
     turn(2, 2); turn(3, -3); frame(); CK(lanes[0].steps[2].micro == 2 && lanes[0].steps[2].vel == 97 && lanes[0].steps[2].cut == 10);   // white and orange are the step's timing and velocity
@@ -2416,10 +2420,10 @@ static void test_prob_persistence() {
 }
 
 // ---------------------------------------------------------------- phase 7.4: pattern editing tools
-static void epage() { click(CLICK_WHITE); frame(); }
+static void epage() { click(st.edv ? CLICK_ORANGE : CLICK_WHITE); frame(); }   // opens with white, leaves with orange (pack 29)
 static void eopen() { if (!st.edv) epage(); }
 static void eclose() { if (st.edv) epage(); }
-static void exec_() { click(CLICK_ORANGE); frame(); }
+static void exec_() { if (st.q) ms_now += Q_GUARD_MS; click(CLICK_BLUE); frame(); }   // pack 28: RUN is the dark blue click; under a question it is the OK (after the guard)
 static void ed_set(u32 sc, u32 tg, u32 act) {                           // on the page: scope, target, action by the knobs
     eopen();
     turn(0, -3); frame(); turn(0, (int)sc); frame();
@@ -2454,20 +2458,20 @@ static void test_edit_page_and_separation() {
     reset(); settle(); learn(0, 0); press(2); press(6); frame(); select_step(2);
     CK(!page_says("EDIT")); u32 lane0 = st.lane, step0 = st.step;
     epage(); CK(st.edv == 1 && edit_view == 1 && st.view == 0 && st.fxv == 0); frame();
-    CK(page_says("EDIT") && page_says("SCOPE") && page_says("TARGET") && page_says("ACTION") && !page_says("CLIPBOARD") && !page_says("UNDO") && page_says("WHITE CLICK: BACK") && page_says("HOLD HELP"));
+    CK(page_says("EDIT") && page_says("SCOPE") && page_says("TARGET") && page_says("ACTION") && !page_says("CLIPBOARD") && !page_says("UNDO") && page_says("ORANGE CLICK: BACK") && page_says("HOLD HELP"));
     CK(page_says("BAR") && page_says("COPY") && page_says("BAR 1"));
     // keys play the drum and toggle nothing; T2 and T3 work; the grid's knobs do nothing here
     std::vector<u8> pat = step_bytes();
     notes.clear(); CK(key(0, true) == 1); key(0, false); frame(); CK(ons().size() == 1 && step_bytes() == pat);
-    turn(3, 5); turn(0, 1, true); turn(1, 1, true); turn(2, 1, true); turn(3, 1, true); click(CLICK_BLUE); click(CLICK_TAN); shclick(CLICK_BLUE); shclick(CLICK_TAN); shclick(CLICK_WHITE); shclick(CLICK_ORANGE); frame();
+    turn(3, 5); turn(0, 1, true); turn(1, 1, true); turn(2, 1, true); turn(3, 1, true); click(CLICK_TAN); click(CLICK_WHITE); shclick(CLICK_BLUE); shclick(CLICK_TAN); shclick(CLICK_WHITE); frame();
     CK(st.edv == 1 && st.view == 0 && st.fxv == 0 && step_bytes() == pat && lanes[0].mute == 0 && lanes[0].solo == 0 && learn_wait == 0 && st.lane == lane0 && st.step == step0 && st.bars == 1);   // shifted turns and every other click: nothing
     t2(); play(100); CK(transport == TR_PLAY); t3(); tick(); CK(transport == TR_STOP);
     // the white click closes; the grid's controls are as before; the other pages cannot open over this one nor this over them
     epage(); CK(st.edv == 0 && edit_view == 0); frame(); CK(!page_says("CLIPBOARD"));
     turn(1, 1); frame(); CK(st.step == step0 + 1); click(CLICK_TAN); frame(); CK(lanes[0].steps[3].on == 1);   // the tan click toggles as ever (step 4 was off)
-    shclick(CLICK_WHITE); frame(); CK(st.view == 1 && st.edv == 0); click(CLICK_WHITE); frame(); CK(st.edv == 0 && st.view == 1); shclick(CLICK_WHITE); frame(); CK(st.view == 0);
+    shclick(CLICK_WHITE); frame(); CK(st.view == 1 && st.edv == 0); click(CLICK_WHITE); frame(); CK(st.edv == 0 && st.view == 1); shclick(CLICK_WHITE); frame(); CK(st.view == 1); click(CLICK_ORANGE); frame(); CK(st.view == 0);
     shclick(CLICK_ORANGE); frame(); CK(st.fxv == 1); click(CLICK_WHITE); frame(); CK(st.edv == 0 && st.fxv == 1); shclick(CLICK_ORANGE); frame(); CK(st.fxv == 0);
-    epage(); shclick(CLICK_WHITE); shclick(CLICK_ORANGE); frame(); CK(st.edv == 1 && st.view == 0 && st.fxv == 0); epage(); CK(st.edv == 0);
+    epage(); shclick(CLICK_WHITE); click(CLICK_WHITE); frame(); CK(st.edv == 1 && st.view == 0 && st.fxv == 0); shclick(CLICK_ORANGE); frame(); CK(st.edv == 0);   // white never leaves; Shift + orange does (pack 29)
     // the orange click on the grid opens the FILL page (v1.1), and no other page with it
     click(CLICK_ORANGE); frame(); CK(st.flv == 1 && st.edv == 0 && st.fxv == 0 && st.view == 0); click(CLICK_ORANGE); frame(); CK(st.flv == 0);
     // opening cancels a learn, and the page opens only once the pattern is restored
@@ -2481,9 +2485,9 @@ static void test_edit_copy_paste() {
         u32 ntg = sc == SC_BAR ? 4 : sc == SC_LANE ? 8 : 1;
         for (u32 src = 0; src < ntg; ++src) for (u32 dst = 0; dst < ntg; ++dst) {
             ereset(4); before = step_bytes(); keep = keep_bytes();
-            ed_set(sc, src, A_COPY); exec_(); CK(ed.clip_scope == sc + 1 && ed.clip_src == src && ed.armed == 0 && step_bytes() == before);   // copy: at once, nothing changes
-            ed_set(sc, dst, A_PASTE); exec_(); CK(ed.armed == 1 && step_bytes() == before);                // the first click only asks
-            exec_(); CK(ed.armed == 0);
+            ed_set(sc, src, A_COPY); exec_(); CK(ed.clip_scope == sc + 1 && ed.clip_src == src && st.q == 0 && step_bytes() == before);   // copy: at once, nothing changes
+            ed_set(sc, dst, A_PASTE); exec_(); CK(st.q == Q_EDIT && step_bytes() == before);                // the first click only asks
+            exec_(); CK(st.q == 0);
             std::vector<u8> after = step_bytes();
             // the destination now holds exactly the source's steps (on, velocity, microtiming, probability), empty ones included
             u32 n = sc == SC_BAR ? 128 : sc == SC_LANE ? 64 : 512; bool same = true;
@@ -2524,17 +2528,17 @@ static void test_edit_clear_undo() {
         u32 ntg = sc == SC_BAR ? 4 : sc == SC_LANE ? 8 : 1;
         for (u32 tg = 0; tg < ntg; ++tg) {
             ereset(3); std::vector<u8> before = step_bytes(); std::vector<u32> keep = keep_bytes();
-            ed_set(sc, tg, A_CLEAR); exec_(); CK(ed.armed == 1 && step_bytes() == before);
-            exec_(); std::vector<u8> after = step_bytes(); CK(ed.armed == 0 && keep_bytes() == keep);
+            ed_set(sc, tg, A_CLEAR); exec_(); CK(st.q == Q_EDIT && step_bytes() == before);
+            exec_(); std::vector<u8> after = step_bytes(); CK(st.q == 0 && keep_bytes() == keep);
             for (u32 l = 0; l < LANES; ++l) for (u32 i = 0; i < ALL_STEPS; ++i) {
                 bool in = sc == SC_PATTERN || (sc == SC_BAR && i / 16 == tg) || (sc == SC_LANE && l == tg);
                 for (u32 k = 0; k < 4; ++k) { u8 want = in ? (k == 1 ? (u8)VEL_DEFAULT : 0) : before[(l * ALL_STEPS + i) * 4 + k]; CK(after[(l * ALL_STEPS + i) * 4 + k] == want); }   // the default empty step
             }
             CK(ed.undo_scope == sc + 1 && ed.clip_scope == 0);
             // undo: asks, then puts back exactly the steps that were there, and only once
-            ed_set(sc, tg, A_UNDO); exec_(); CK(ed.armed == 1 && step_bytes() == after);
+            ed_set(sc, tg, A_UNDO); exec_(); CK(st.q == Q_EDIT && step_bytes() == after);
             exec_(); CK(step_bytes() == before && ed.undo_scope == 0 && keep_bytes() == keep);
-            exec_(); CK(ed.armed == 0 && step_bytes() == before && page_says("NOTHING TO UNDO"));              // no second undo, no redo
+            exec_(); CK(st.q == 0 && step_bytes() == before && page_says("NOTHING TO UNDO"));              // no second undo, no redo
         }
     }
     // undoing a paste (and only the most recent one)
@@ -2552,31 +2556,33 @@ static void test_edit_clear_undo() {
     fresh(); eclose(); learn(0, 0); press(3); frame(); CK(ed.undo_scope == 0);                                                          // a step key
     fresh(); { eclose(); u32 u = ed.undo_scope; turn(2, 1, true); frame(); lanes[0].mute = 1; frame(); CK(ed.undo_scope == u); }       // a swing change is not a step edit
     // a failed undo changes nothing and arms nothing
-    ereset(1); ed_set(SC_BAR, 0, A_UNDO); exec_(); CK(ed.armed == 0 && page_says("NOTHING TO UNDO"));
+    ereset(1); ed_set(SC_BAR, 0, A_UNDO); exec_(); CK(st.q == 0 && page_says("NOTHING TO UNDO"));
 }
 
 static void test_edit_validation_and_confirmation() {
     ereset(2); std::vector<u8> pat = step_bytes();
     // nothing to paste
-    ed_set(SC_BAR, 1, A_PASTE); exec_(); CK(ed.armed == 0 && step_bytes() == pat && page_says("CLIPBOARD IS EMPTY"));
+    ed_set(SC_BAR, 1, A_PASTE); exec_(); CK(st.q == 0 && step_bytes() == pat && page_says("CLIPBOARD IS EMPTY"));
     // only a clipboard of the same scope fits
     ed_set(SC_BAR, 0, A_COPY); exec_(); CK(ed.clip_scope == SC_BAR + 1 && page_says("CLIPBOARD: BAR 1"));
-    ed_set(SC_LANE, 2, A_PASTE); exec_(); CK(ed.armed == 0 && step_bytes() == pat && page_says("SCOPE DOES NOT MATCH")); exec_(); CK(ed.armed == 0 && step_bytes() == pat);
-    ed_set(SC_PATTERN, 0, A_PASTE); exec_(); CK(ed.armed == 0 && step_bytes() == pat);
+    ed_set(SC_LANE, 2, A_PASTE); exec_(); CK(st.q == 0 && step_bytes() == pat && page_says("SCOPE DOES NOT MATCH")); exec_(); CK(st.q == 0 && step_bytes() == pat);
+    ed_set(SC_PATTERN, 0, A_PASTE); exec_(); CK(st.q == 0 && step_bytes() == pat);
     ed_set(SC_LANE, 2, A_COPY); exec_(); CK(ed.clip_scope == SC_LANE + 1);                                         // copying replaces the clipboard
-    ed_set(SC_BAR, 1, A_PASTE); exec_(); CK(ed.armed == 0 && step_bytes() == pat);
+    ed_set(SC_BAR, 1, A_PASTE); exec_(); CK(st.q == 0 && step_bytes() == pat);
     ed_set(SC_PATTERN, 0, A_COPY); exec_(); CK(ed.clip_scope == SC_PATTERN + 1 && page_says("CLIPBOARD: PATTERN"));
     // confirmation: a first click asks (the page says so), a turn cancels, the white click cancels and closes, a second click runs
-    ed_set(SC_PATTERN, 0, A_CLEAR); exec_(); CK(ed.armed == 1); frame(); CK(page_says("CLEAR PATTERN?") && page_says("CONFIRM") && step_bytes() == pat);
-    turn(2, 0); turn(1, 1); frame(); CK(ed.armed == 0 && step_bytes() == pat);                                       // any turn (here the tan one, ignored by a pattern's target)
-    exec_(); CK(ed.armed == 1); turn(0, 1); frame(); CK(ed.armed == 0 && step_bytes() == pat);
-    ed_set(SC_PATTERN, 0, A_CLEAR); exec_(); CK(ed.armed == 1); turn(2, 1); frame(); CK(ed.armed == 0 && ed.action == A_UNDO);
-    ed_set(SC_PATTERN, 0, A_CLEAR); exec_(); CK(ed.armed == 1); epage(); CK(ed.armed == 0 && st.edv == 0 && step_bytes() == pat);   // closed: cancelled
-    eopen(); CK(ed.armed == 0); exec_(); CK(ed.armed == 1 && step_bytes() == pat); exec_(); CK(ed.armed == 0 && step_bytes() != pat && ed.undo_scope == SC_PATTERN + 1);
-    // two clicks in one frame: arm and confirm in order
-    ereset(1); pat = step_bytes(); ed_set(SC_LANE, 0, A_CLEAR); click(CLICK_ORANGE); click(CLICK_ORANGE); frame(); CK(ed.armed == 0 && step_bytes() != pat && ed.undo_scope == SC_LANE + 1);
+    ed_set(SC_PATTERN, 0, A_CLEAR); exec_(); CK(st.q == Q_EDIT); frame(); CK(page_says("CLEAR PATTERN?") && page_says("DARK BLUE CLICK: OK") && step_bytes() == pat);
+    turn(2, 0); turn(1, 1); frame(); CK(st.q == 0 && step_bytes() == pat);                                       // any turn (here the tan one, ignored by a pattern's target)
+    exec_(); CK(st.q == Q_EDIT); turn(0, 1); frame(); CK(st.q == 0 && step_bytes() == pat);
+    ed_set(SC_PATTERN, 0, A_CLEAR); exec_(); CK(st.q == Q_EDIT); turn(2, 1); frame(); CK(st.q == 0 && ed.action == A_CLEAR);   // the turn cancels and changes nothing (pack 28)
+    ed_set(SC_PATTERN, 0, A_CLEAR); exec_(); CK(st.q == Q_EDIT); click(CLICK_WHITE); frame(); CK(st.q == Q_EDIT && st.edv == 1 && step_bytes() == pat);   // the white click: taken, nothing (pack 28)
+    click(CLICK_ORANGE); frame(); CK(st.q == 0 && st.edv == 1 && step_bytes() == pat);                                  // orange: cancels, the page stays
+    eopen(); CK(st.q == 0); exec_(); CK(st.q == Q_EDIT && step_bytes() == pat); exec_(); CK(st.q == 0 && step_bytes() != pat && ed.undo_scope == SC_PATTERN + 1);
+    // two clicks in one frame (pack 28): they only ask; a quick second click is inside the guard and does nothing; after it, it confirms
+    ereset(1); pat = step_bytes(); ed_set(SC_LANE, 0, A_CLEAR); click(CLICK_BLUE); click(CLICK_BLUE); frame(); CK(st.q == Q_EDIT && step_bytes() == pat);
+    click(CLICK_BLUE); frame(); CK(st.q == Q_EDIT && step_bytes() == pat); q_ok(); CK(st.q == 0 && step_bytes() != pat && ed.undo_scope == SC_LANE + 1);
     // copy needs no confirmation and never arms; the clipboard survives pastes and clears
-    ereset(1); ed_set(SC_BAR, 0, A_COPY); exec_(); CK(ed.armed == 0 && ed.clip_scope != 0); ed_set(SC_BAR, 0, A_CLEAR); exec_(); exec_(); CK(ed.clip_scope == SC_BAR + 1);
+    ereset(1); ed_set(SC_BAR, 0, A_COPY); exec_(); CK(st.q == 0 && ed.clip_scope != 0); ed_set(SC_BAR, 0, A_CLEAR); exec_(); exec_(); CK(ed.clip_scope == SC_BAR + 1);
     ed_set(SC_BAR, 1, A_PASTE); exec_(); exec_(); ed_set(SC_BAR, 2, A_PASTE); exec_(); exec_(); CK(ed.clip_scope == SC_BAR + 1);
     // targets are limited to their scope: 4 bars, 8 lanes
     ed_set(SC_BAR, 3, A_COPY); turn(1, 9); frame(); CK(ed.target == 3); turn(1, -9); frame(); CK(ed.target == 0);
@@ -2589,12 +2595,12 @@ static void test_edit_tape_isolation() {
     reset(); learn(0, 0); press(1); press(5); frame(); wait_ms(2500); sim_save(); frame();
     edit_pattern(2); wait_ms(2500); sim_save(); frame(); ida = tp.bank;
     ed_set(SC_BAR, 0, A_COPY); exec_(); ed_set(SC_BAR, 1, A_CLEAR); exec_(); exec_(); CK(ed.clip_scope != 0 && ed.undo_scope != 0);
-    int b = sim_new(); settle(); CK(ed.clip_scope == 0 && ed.undo_scope == 0 && ed.armed == 0);                    // another tape: both gone
-    std::vector<u8> bp = step_bytes(); eopen(); ed_set(SC_BAR, 1, A_PASTE); exec_(); CK(ed.armed == 0 && page_says("CLIPBOARD IS EMPTY") && step_bytes() == bp);
-    ed_set(SC_BAR, 1, A_UNDO); exec_(); CK(ed.armed == 0 && page_says("NOTHING TO UNDO"));
+    int b = sim_new(); settle(); CK(ed.clip_scope == 0 && ed.undo_scope == 0 && st.q == 0);                    // another tape: both gone
+    std::vector<u8> bp = step_bytes(); eopen(); ed_set(SC_BAR, 1, A_PASTE); exec_(); CK(st.q == 0 && page_says("CLIPBOARD IS EMPTY") && step_bytes() == bp);
+    ed_set(SC_BAR, 1, A_UNDO); exec_(); CK(st.q == 0 && page_says("NOTHING TO UNDO"));
     // a copy made on tape B goes when A is loaded again; and an armed confirmation does not carry over
-    ed_set(SC_BAR, 0, A_COPY); exec_(); ed_set(SC_BAR, 0, A_CLEAR); exec_(); CK(ed.armed == 1);
-    sim_load(0); settle(); CK(ed.clip_scope == 0 && ed.undo_scope == 0 && ed.armed == 0);
+    ed_set(SC_BAR, 0, A_COPY); exec_(); ed_set(SC_BAR, 0, A_CLEAR); exec_(); CK(st.q == Q_EDIT);
+    sim_load(0); settle(); CK(ed.clip_scope == 0 && ed.undo_scope == 0 && st.q == 0);
     // the same tape loaded again after a power cycle: nothing kept either
     ed_set(SC_BAR, 0, A_COPY); exec_(); CK(ed.clip_scope != 0); reboot(); sim_load(0); settle(); CK(ed.clip_scope == 0 && ed.undo_scope == 0);
     (void)b;
@@ -2792,7 +2798,7 @@ static void test_help_covers_every_control() {
     const char* grid[] = { "LANE", "LENGTH", "STEP", "BAR", "TIMING", "SWING", "VELOCITY", "OFFSET", "LEARN", "MUTE", "SOLO", "EDIT PAGE", "GROOVE PAGE", "STEP FX PAGE", "T2", "T3", "ARM", "KEYS 1-16", "OCTAVE", "PLAYHEAD", "SAVED", "UNSAVED", "ID LOCK", "REC + PLAY" };
     const char* groove[] = { "PRESET", "INTENSITY", "HUMAN TIMING", "HUMAN VELOCITY", "FIXED", "LIVE", "SWING", "BACK", "T2, T3" };
     const char* fx[] = { "LANE", "STEP", "BAR", "PROBABILITY", "100%", "0%", "EACH PASS DRAWS AGAIN", "BACK", "T2, T3" };
-    const char* edt[] = { "SCOPE", "TARGET", "ACTION", "COPY", "PASTE", "CLEAR", "UNDO", "RUN", "BACK", "CONFIRM", "CANCEL", "SAME SCOPE", "MEMORY ONLY", "TAPE CHANGE", "T2, T3" };
+    const char* edt[] = { "SCOPE", "TARGET", "ACTION", "COPY", "PASTE", "CLEAR", "UNDO", "RUN", "BACK", "OK", "CANCEL", "LAPSES", "SAME SCOPE", "MEMORY ONLY", "TAPE CHANGE", "T2, T3" };
     to_ctx(0); help_down(); u32 np; const HelpPage* pg = help_sheet(&np);
     for (const char* w : grid) { if (!help_has(pg, np, w)) { printf("  grid help lacks %s\n", w); ++fails; } ++checks; }
     help_up(); to_ctx(1); help_down(); pg = help_sheet(&np);
@@ -2810,7 +2816,7 @@ static void test_help_covers_every_control() {
 }
 
 struct HelpSnap { std::vector<u8> steps; std::vector<u32> keep; u32 lane, step, ebar, bars, view, fxv, edv, transport, armed, session, bank, clip, undo, armed_ed, scope, target, action; };
-static HelpSnap snap_help() { HelpSnap h; h.steps = step_bytes(); h.keep = keep_bytes(); h.lane = st.lane; h.step = st.step; h.ebar = st.ebar; h.bars = st.bars; h.view = st.view; h.fxv = st.fxv; h.edv = st.edv; h.transport = transport; h.armed = tape_armed; h.session = tape_session; h.bank = tp.bank; h.clip = ed.clip_scope * 1000 + ed.clip_on; h.undo = ed.undo_scope; h.armed_ed = ed.armed; h.scope = ed.scope; h.target = ed.target; h.action = ed.action; return h; }
+static HelpSnap snap_help() { HelpSnap h; h.steps = step_bytes(); h.keep = keep_bytes(); h.lane = st.lane; h.step = st.step; h.ebar = st.ebar; h.bars = st.bars; h.view = st.view; h.fxv = st.fxv; h.edv = st.edv; h.transport = transport; h.armed = tape_armed; h.session = tape_session; h.bank = tp.bank; h.clip = ed.clip_scope * 1000 + ed.clip_on; h.undo = ed.undo_scope; h.armed_ed = st.q; h.scope = ed.scope; h.target = ed.target; h.action = ed.action; return h; }
 static bool same_help(const HelpSnap& a, const HelpSnap& b) { return a.steps == b.steps && a.keep == b.keep && a.lane == b.lane && a.step == b.step && a.ebar == b.ebar && a.bars == b.bars && a.view == b.view && a.fxv == b.fxv && a.edv == b.edv && a.transport == b.transport && a.armed == b.armed && a.session == b.session && a.bank == b.bank && a.clip == b.clip && a.undo == b.undo && a.armed_ed == b.armed_ed && a.scope == b.scope && a.target == b.target && a.action == b.action; }
 static void hammer() {                                                   // every control there is, while the sheet is up
     for (u32 k = 0; k < 4; ++k) { turn(k, 3); turn(k, -2); turn(k, 1, true); turn(k, -4, true); }   // page turns land on the sheet
@@ -2822,7 +2828,7 @@ static void hammer() {                                                   // ever
 static void test_help_changes_nothing() {
     for (u32 c = 0; c < 4; ++c) for (u32 playing = 0; playing < 2; ++playing) {
         ereset(2); settle(); to_ctx(c);
-        if (c == 3) { ed_set(SC_BAR, 0, A_COPY); exec_(); ed_set(SC_BAR, 1, A_PASTE); exec_(); CK(ed.armed == 1); }   // a paste waiting for its confirmation
+        if (c == 3) { ed_set(SC_BAR, 0, A_COPY); exec_(); ed_set(SC_BAR, 1, A_PASTE); exec_(); CK(st.q == Q_EDIT); }   // a paste waiting for its confirmation
         if (playing) { t2(); frame(); bar(100); }
         HelpSnap a = snap_help();
         std::vector<Note> before = notes; (void)before;
@@ -2832,7 +2838,7 @@ static void test_help_changes_nothing() {
         help_up();
         HelpSnap b = snap_help();
         CK(same_help(a, b));
-        if (c == 3) CK(ed.armed == 1);                                    // still waiting for its confirmation
+        if (c == 3) CK(st.q == Q_EDIT);                                    // still waiting for its confirmation
         CK(transport == (playing ? TR_PLAY : TR_STOP));
         t3(); frame(); notes.clear();
     }
@@ -2949,7 +2955,7 @@ static void test_page() {
     // phase 6.0: the groove page while playing, then the grid with a groove on
     gpage(); gset(2, 75); t2(); bar(200); ms_now += 2000;
     scene("21-groove-page");
-    CK(has_text("DETROIT") && has_text("75%") && has_text("SHIFT + WHITE CLICK: BACK"));
+    CK(has_text("DETROIT") && has_text("75%") && has_text("ORANGE CLICK: BACK"));
     gset(5, 100); scene("22-groove-page-drunk");
     gset(2, 75); t3(); gpage(); ms_now += 2000;
     scene("23-grid-with-groove");
@@ -2958,16 +2964,16 @@ static void test_page() {
     gpage(); hset(50, 30); t2(); bar(120); ms_now += 2000;
     scene("24-groove-page-human-fixed");
     CK(has_text("50%") && has_text("30%") && !has_text("LIVE RANGE") && has_text("FIXED: THE SAME EVERY LOOP") && !has_text("ORANGE CLICK: FIXED OR LIVE"));
-    click(CLICK_ORANGE); hset(100, 100); scene("25-groove-page-human-live");
+    click(CLICK_WHITE); hset(100, 100); scene("25-groove-page-human-live");
     CK(has_text("LIVE: NEW EVERY LOOP") && has_text("100%"));
     t3(); gpage(); ms_now += 2000;
     scene("26-grid-with-groove-and-human");
     CK(has_text("GROOVE DETROIT 75% + HUMAN LIVE"));
-    gpage(); hset(0, 0); click(CLICK_ORANGE); frame(); gpage();
+    gpage(); hset(0, 0); click(CLICK_WHITE); frame(); gpage();
     // phase 7.1: the STEP FX page, and the grid with a probability on a step
     goto_lane(2); set_bar(0); fxpage(); select_step(2); turn(2, -2); select_step(6); turn(2, -10); select_step(10); turn(2, -15); select_step(4); turn(2, -5); t2(); bar(60); ms_now += 2000;
     scene("27-step-fx-page");
-    CK(has_text("STEP FX") && has_text("PROBABILITY") && has_text("CL HAT") && has_text("75%") && !has_text("RATCHET") && has_text("SHIFT + ORANGE CLICK: BACK"));
+    CK(has_text("STEP FX") && has_text("PROBABILITY") && has_text("CL HAT") && has_text("75%") && !has_text("RATCHET") && has_text("ORANGE CLICK: BACK"));
     select_step(5); turn(2, -2); scene("28-step-fx-off-step");
     CK(has_text("STEP IS OFF") || has_text("STEP 6 IS OFF"));
     t3(); fxpage(); select_step(4); ms_now += 2000;
@@ -2979,7 +2985,7 @@ static void test_page() {
     CK(has_text("EDIT") && !has_text("CLIPBOARD") && !has_text("UNDO") && has_text("BAR 1"));
     ed_set(SC_BAR, 0, A_COPY); exec_(); ed_set(SC_BAR, 1, A_PASTE); exec_(); ms_now += 200; frame();
     scene("34-edit-paste-confirm");
-    CK(has_text("PASTE THE CLIPBOARD INTO BAR 2?") && has_text("CONFIRM"));
+    CK(has_text("PASTE THE CLIPBOARD INTO BAR 2?") && has_text("DARK BLUE CLICK: OK") && !has_text("SCOPE"));
     exec_(); ed_set(SC_LANE, 2, A_CLEAR); ms_now += 200; frame();
     scene("35-edit-lane-clear-undo-ready");
     CK(has_text("UNDO: THE LAST PASTE INTO BAR 2") && has_text("CL HAT"));
@@ -2995,8 +3001,8 @@ static void test_page() {
     std::string v = pend; tapes.push_back({ false, "" }); sim_load((int)tapes.size() - 1); tapes[cur] = { true, v };   // the save-during-switch race
     frame(); frame(); frame(); frame();
     scene("17-id-lock");
-    CK(has_text("ID LOCK") && has_text("SHIFT + TAN CLICK TWICE"));
-    write_bank_answer = OP1F_FAILED; shclick(CLICK_TAN); shclick(CLICK_TAN); wait_ms(1200);
+    CK(has_text("ID LOCK") && has_text("SHIFT + TAN CLICK: GIVE IT ITS OWN COPY (ASKS)"));
+    write_bank_answer = OP1F_FAILED; shclick(CLICK_TAN); frame(); click(CLICK_BLUE); wait_ms(1200);
     scene("18-copying");
     CK(has_text("COPYING"));
     write_bank_answer = 0; wait_ms(3000); CK(persist_ready && all_bytes() == mine);
@@ -3151,7 +3157,7 @@ static void fgen() { click(CLICK_BLUE); frame(); }                        // GEN
 static void faud() { click(CLICK_TAN); frame(); }                         // AUDITION the candidate
 static void flock() { click(CLICK_WHITE); frame(); }                      // LOCK into the slot
 static void faslot() { shclick(CLICK_TAN); frame(); }                     // audition the slot
-static void fclear() { if (!st.fev) { shclick(CLICK_WHITE); frame(); } shclick(CLICK_WHITE); frame(); click(CLICK_ORANGE); frame(); }   // CLEAR the slot (in FILL EDIT since phase 5.2), back to FILL
+static void fclear() { if (!st.fev) { shclick(CLICK_WHITE); frame(); } if (st.q == Q_CLEAR) q_ok(); else { shclick(CLICK_ORANGE); frame(); } if (!st.q) { click(CLICK_ORANGE); frame(); } }   // pack 28: FILL EDIT's Shift + orange asks; a second call is the OK; then back to FILL
 static void fslot(u32 k) { turn(2, -8); frame(); turn(2, (int)k); frame(); }
 static bool rec_same(const FillRec& a, const FillRec& b) { return memcmp(&a, &b, sizeof a) == 0; }
 // The notes of bar `bar` (0-based from the start) of a run, as (pulse in the bar, key, velocity): the whole bar, pattern and fill.
@@ -3216,14 +3222,15 @@ static void test_fill_lock_and_slots() {
     for (u32 k = 0; k < 5; ++k) { turn(0, 1); turn(1, -1); turn(3, 1); fgen(); }
     CK(rec_same(fill_slot[0], c1) && rec_same(fill_slot[1], b) && rec_same(fill_slot[2], cc));
     // a full slot asks before it is replaced; a turn cancels; two clicks replace
-    fslot(0); flock(); CK(st.fconfirm == FC_REPLACE && rec_same(fill_slot[0], c1) && page_says("REPLACE A?"));
-    turn(1, 1); frame(); CK(st.fconfirm == 0 && rec_same(fill_slot[0], c1));
-    flock(); flock(); CK(rec_same(fill_slot[0], fill_cand) && !rec_same(fill_slot[0], c1));
+    fslot(0); flock(); CK(st.q == Q_REPLACE && rec_same(fill_slot[0], c1) && page_says("REPLACE SLOT A?"));
+    turn(1, 1); frame(); CK(st.q == 0 && rec_same(fill_slot[0], c1));
+    flock(); flock(); CK(st.q == Q_REPLACE && rec_same(fill_slot[0], c1));   // the white click again never confirms (pack 28)
+    fok(); CK(st.q == 0 && rec_same(fill_slot[0], fill_cand) && !rec_same(fill_slot[0], c1));
     // clearing asks first; a turn cancels; two clicks clear; an empty slot says so
-    fslot(1); fclear(); CK(fill_slot[1].on && st.fconfirm == FC_CLEAR && page_says("CLEAR B?"));
-    turn(0, 1); frame(); CK(fill_slot[1].on && st.fconfirm == 0);
+    fslot(1); fclear(); CK(fill_slot[1].on && st.q == Q_CLEAR && page_says("CLEAR SLOT B?"));
+    turn(0, 1); frame(); CK(fill_slot[1].on && st.q == 0);
     fclear(); fclear(); CK(!fill_slot[1].on && page_says("CLEARED B"));
-    fclear(); CK(!fill_slot[1].on && st.fconfirm == 0 && page_says("THE SLOT IS EMPTY"));
+    fclear(); CK(!fill_slot[1].on && st.q == 0 && page_says("THE SLOT IS EMPTY"));
     faslot(); CK(page_says("THE SLOT IS EMPTY"));
     CK(rec_same(fill_slot[2], cc));
     // the page shows the slots
@@ -3420,7 +3427,7 @@ static void aset(u32 bar1, u32 slot1) { st.aslot[bar1 - 1] = (u8)slot1; frame();
 static void alen(u32 bars) { u32 i = 0; while ((1u << i) < bars) ++i; st.alen = i; frame(); }
 static void aonoff(u32 on) { st.aon = on; frame(); }
 // Locks a fresh candidate (preset, intensity, length) into slot k (0-based); returns its record.
-static FillRec lock_into(u32 k, u32 preset, u32 inten, u32 dur) { fopen_page(); fill_set(preset, inten, dur); fgen(); fslot(k); if (fill_slot[k].on) flock(); flock(); return fill_slot[k]; }
+static FillRec lock_into(u32 k, u32 preset, u32 inten, u32 dur) { fopen_page(); fill_set(preset, inten, dur); fgen(); fslot(k); flock(); fok(); return fill_slot[k]; }
 // Notes from T2 for `bars` bars, frames every `every`; *start: the serial of bar 1.
 static std::vector<Note> arr_run(u32 bars, u32* start, u32 every = 2) {
     frame(); frame();
@@ -3496,7 +3503,7 @@ static void test_arr_validity_and_slots() {
     aopen(); alen(4); aset(2, 1); aset(4, 2); aset(9, 1);         // bar 9: beyond the length, kept
     // a slot in use cannot be cleared; replacing it says how many bars use it, and then they all play the replacement
     aclose(); fslot(0); fclear(); CK(fill_slot[0].on && page_says("IN THE ARRANGEMENT"));
-    fill_set(2, 50, 1); fgen(); flock(); CK(page_says("REPLACE A (IN 2 BARS)?")); flock(); FillRec na = fill_slot[0];
+    fill_set(2, 50, 1); fgen(); flock(); CK(page_says("REPLACE SLOT A (IN 2 BARS)?")); fok(); FillRec na = fill_slot[0];
     u32 s0; std::vector<Note> v = arr_run(4, &s0);
     Trace t1 = bar_trace(v, s0, 1); Trace rn = slot_ref(0); CK(t1 == rn && t1 != ra);
     // the groove changes: ~ (context), still plays as locked, T2 and arming allowed
@@ -3515,7 +3522,7 @@ static void test_arr_validity_and_slots() {
     st.aslot[1] = 0; st.aslot[8] = 0; frame(); CK(arr_block_pub);   // bar 4's slot B uses the snare too
     st.aslot[3] = 0; frame(); CK(!arr_block_pub);                // 2: the bars taken out
     aset(2, 1); frame(); CK(arr_block_pub);
-    fopen_page(); fill_set(3, 70, 1); fgen(); fslot(0); flock(); flock(); frame(); CK(!arr_block_pub && st.aval[1] == AV_VALID);   // 3: regenerated and replaced
+    fopen_page(); fill_set(3, 70, 1); fgen(); fslot(0); flock(); fok(); frame(); CK(!arr_block_pub && st.aval[1] == AV_VALID);   // 3: regenerated and replaced
     // armed, then put wrong: disarmed, and said
     aclose(); click(CLICK_ORANGE); frame();
     input(OP1F_DOWN_SHIFT, KEY_T2); frame(); CK(tape_armed);
@@ -3555,7 +3562,7 @@ static void test_arr_recording() {
     input(OP1F_DOWN_SHIFT, KEY_T2); frame(); CK(tape_armed);
     aopen(); u8 keep[16]; memcpy(keep, st.aslot, 16);
     turn(1, 1); frame(); click(CLICK_TAN); frame(); click(CLICK_WHITE); frame(); CK(memcmp(keep, st.aslot, 16) == 0 && st.aon == 1 && page_says("NO CHANGES"));
-    aclose(); FillRec k0 = fill_slot[0]; fslot(0); fill_set(1, 30, 0); fgen(); flock(); flock(); CK(rec_same(fill_slot[0], k0) && page_says("NO CHANGES"));
+    aclose(); FillRec k0 = fill_slot[0]; fslot(0); fill_set(1, 30, 0); fgen(); flock(); fok(); CK(rec_same(fill_slot[0], k0) && page_says("NO CHANGES"));
     click(CLICK_ORANGE); frame();
     tick(); clk_now = OP1F_CLOCK_TAPE; notes.clear(); u32 s4 = tk.serial; tick(); CK(tape_session);
     const ArrSnap* cur = arr_cur;
@@ -3580,7 +3587,7 @@ static void test_arr_frames_and_memory() {
     t2(); run_frames(LOOP + LOOP - 30);
     CK(fplay[0].on || fplay[1].on);
     const FillRec* pr = fplay[0].on ? fplay[0].r : fplay[1].r; FillRec copy = *pr;
-    fopen_page(); fill_set(4, 50, 3); fgen(); fslot(0); flock(); flock(); frame();
+    fopen_page(); fill_set(4, 50, 3); fgen(); fslot(0); flock(); fok(); frame();
     run_frames(40); CK(rec_same(*pr, copy) || !(fplay[0].on || fplay[1].on));
     t3(); tick(); CK(balanced());
     // a tempo change moves nothing: everything is in pulses
@@ -3678,7 +3685,7 @@ static void test_fill_stress() {
         for (u32 j = 0; j < 40; ++j) {
             fill_set(rnd(FILL_PRESETS), 5 * rnd(21), rnd(FILL_DURS));
             u32 r = rnd(10);
-            if (r < 3) fgen(); else if (r < 6) faud(); else if (r < 7) { fslot(rnd(4)); flock(); flock(); } else if (r < 8) faslot(); else if (r < 9) { fclear(); fclear(); }
+            if (r < 3) fgen(); else if (r < 6) faud(); else if (r < 7) { fslot(rnd(4)); flock(); fok(); } else if (r < 8) faslot(); else if (r < 9) { fclear(); fclear(); }
             run_frames(100 + rnd(900), 1 + rnd(8));
             if (rnd(10) == 0) { t3(); tick(); t2(); }
             if (rnd(12) == 0) { st.bars = 1 + rnd(4); st.ebar = 0; st.dirty = 1; }
@@ -4014,7 +4021,7 @@ static void test_g322_fill_play_and_lock() {
     // the arrangement's preview and the tape recording, humanized, with carried hits: the same performance
     st.htime = 60; st.hvel = 40; st.hmode = H_FIXED; st.hseed = 0x2468u; st.dirty = 1; frame();
     fopen_page(); fill_set(1, 90, 2);
-    for (u32 sl = 0; sl < 2; ++sl) { bool c = false; for (u32 k = 0; k < 30 && !c; ++k) { fgen(); for (u32 i = 0; i < fill_cand.n; ++i) if (fill_cand.s[i].grace == 2) c = true; } CK(c); fslot(sl); flock(); if (!rec_same(fill_slot[sl], fill_cand)) flock(); CK(rec_same(fill_slot[sl], fill_cand)); }
+    for (u32 sl = 0; sl < 2; ++sl) { bool c = false; for (u32 k = 0; k < 30 && !c; ++k) { fgen(); for (u32 i = 0; i < fill_cand.n; ++i) if (fill_cand.s[i].grace == 2) c = true; } CK(c); fslot(sl); flock(); fok(); CK(rec_same(fill_slot[sl], fill_cand)); }
     aopen(); alen(4); aset(1, 0); aset(2, 1); aset(4, 2); aclose(); click(CLICK_ORANGE); frame();
     u32 gens = fill_gens, s2;
     std::vector<Note> pv = arr_run(8, &s2);
@@ -4074,7 +4081,7 @@ static void test_roles_page() {
     { u32 np; const HelpPage* pg = help_sheet(&np); CK(np == 2 && pg == HELP_ROLES); for (u32 p = 0; p < np; ++p) for (u32 i = 0; i < pg[p].n; ++i) CK(strlen(pg[p].row[i].text) <= (size_t)HELP_COLS); }
     help_set(0); frame();
     // back: orange click, and Shift + dark blue
-    click(CLICK_ORANGE); frame(); CK(st.rlv == 0 && st.flv == 1 && role_view == 0 && page_says("FILL") && page_says("SHIFT+BLUE: ROLES"));
+    click(CLICK_ORANGE); frame(); CK(st.rlv == 0 && st.flv == 1 && role_view == 0 && page_says("FILL") && page_says("DK BLUE GENERATE"));
     shclick(CLICK_BLUE); frame(); CK(st.rlv == 1 && st.rsel == st.lane); shclick(CLICK_BLUE); frame(); CK(st.rlv == 0 && st.flv == 1);
     // the grid labels follow a lane's role (the default keeps v1.0's label)
     click(CLICK_ORANGE); frame(); goto_lane(4); frame(); CK(page_says("SNARE") && !page_says("PERC 1") && page_says("PERC 2"));
@@ -4559,18 +4566,18 @@ static void test_p52_custom_load_cancel() {
     u32 W = FILL_DUR_PULSES[2]; for (auto& e : t) { int r = (int)e[0] - 100; CK(!(r >= (int)(LOOP - W) && r < (int)LOOP - EDGE)); }   // silence: the empty fill replaces the beat
     fe_open(); fe_lane(1); turn(1, -200); frame(); turn(1, 4); frame(); click(CLICK_TAN); frame(); fe_lane(0); turn(1, -200); frame(); click(CLICK_TAN); frame();
     CK(fill_cand.n == 2 && cand_unsaved());
-    shclick(CLICK_BLUE); frame(); CK(fill_cand.n == 2 && page_says("DISCARD EDITS?")); turn(1, 1); frame(); CK(st.fconfirm == FC_NONE);   // asks; a turn cancels
+    shclick(CLICK_BLUE); frame(); CK(fill_cand.n == 2 && page_says("DISCARD YOUR EDITS FOR A NEW EMPTY FILL?")); turn(1, 1); frame(); CK(st.q == 0);   // asks; a turn cancels
     FillRec custom = fill_cand;
     // load slot A: asks (unsaved), then the candidate is A; A unchanged by edits; undo goes back to A as loaded
-    fe_slot(0); shclick(CLICK_TAN); frame(); CK(page_says("DISCARD EDITS? SHIFT+TAN")); shclick(CLICK_TAN); frame();
+    fe_slot(0); shclick(CLICK_TAN); frame(); CK(st.q == Q_DISCARD && page_says("DISCARD YOUR EDITS AND LOAD THE SLOT?")); shclick(CLICK_TAN); frame(); CK(st.q == Q_DISCARD && !rec_same(fill_cand, a0)); q_ok();
     CK(rec_same(fill_cand, a0) && !cand_unsaved());
     fe_lane(fill_cand.s[0].lane); CK(fe_seek(fill_cand.s[0].lane, fill_cand.s[0].t)); turn(3, -3); frame(); CK(cand_unsaved() && rec_same(fill_slot[0], a0));
-    shclick(CLICK_ORANGE); frame(); CK(page_says("UNDO ALL EDITS?")); shclick(CLICK_ORANGE); frame(); CK(rec_same(fill_cand, a0) && page_says("EDITS UNDONE"));
+    sht3(); CK(st.q == Q_DISCARD && page_says("UNDO ALL EDITS?")); sht3(); CK(st.q == Q_DISCARD && !rec_same(fill_cand, a0)); q_ok(); CK(rec_same(fill_cand, a0) && page_says("EDITS UNDONE"));
     turn(3, -3); frame(); FillRec ed = fill_cand;
     click(CLICK_ORANGE); frame(); click(CLICK_ORANGE); frame(); CK(rec_same(fill_slot[0], a0));   // leaving: the slot as it was
     // LOCK from FILL EDIT: asks, naming the bars; then the slot is the edit, exactly
-    fe_open(); click(CLICK_WHITE); frame(); CK(page_says("REPLACE A (IN 2 BARS)?") && rec_same(fill_slot[0], a0));
-    click(CLICK_WHITE); frame(); CK(rec_same(fill_slot[0], ed) && !cand_unsaved() && fill_slot[0].edited == 1);
+    fe_open(); click(CLICK_WHITE); frame(); CK(page_says("REPLACE SLOT A (IN 2 BARS)?") && rec_same(fill_slot[0], a0));
+    click(CLICK_WHITE); frame(); CK(st.q == Q_REPLACE && rec_same(fill_slot[0], a0)); q_ok(); CK(rec_same(fill_slot[0], ed) && !cand_unsaved() && fill_slot[0].edited == 1);
     // armed: no edits, nothing changes
     click(CLICK_ORANGE); frame(); click(CLICK_ORANGE); frame(); arm(); CK(tape_armed);
     fe_open(); FillRec c = fill_cand; turn(3, -5); turn(2, 3); click(CLICK_TAN); shclick(CLICK_BLUE); frame(); CK(rec_same(fill_cand, c) && page_says("TAPE ARMED OR RECORDING"));
@@ -4585,7 +4592,7 @@ static void test_p52_play_and_keep() {
     int b = two_tapes(); sim_load(0); settle();
     lock_into(0, 3, 90, 3); fe_open(); fe_slot(0); shclick(CLICK_TAN); frame();
     CK(fe_seek(fill_cand.s[1].lane, fill_cand.s[1].t)); turn(3, -7); turn(2, 2); frame();
-    click(CLICK_WHITE); frame(); click(CLICK_WHITE); frame(); FillRec e = fill_slot[0]; CK(e.edited == 1);
+    click(CLICK_WHITE); frame(); fok(); FillRec e = fill_slot[0]; CK(e.edited == 1);
     u32 kl = 0; while (kl < LANES - 1 && !lanes[kl].note1) ++kl;   // a lane with a key
     shclick(CLICK_BLUE); frame(); fe_lane(kl); turn(1, -200); frame(); click(CLICK_TAN); frame(); fe_slot(1); click(CLICK_WHITE); frame(); FillRec cu = fill_slot[1]; CK(cu.edited == 2 && cu.n == 1);
     click(CLICK_ORANGE); frame();
@@ -4604,6 +4611,299 @@ static void test_p52_play_and_keep() {
     reboot(); CK(rec_same(fill_slot[0], e) && rec_same(fill_slot[1], cu));
     fopen_page(); frame(); CK(page_says("FUNK* 90") && page_says("CUSTOM"));
 }
+// ---------------------------------------------------------------- pack 28: control consistency (questions, back, undo, Shift footers)
+static bool op_colour(const char* s, unsigned* col) { for (const Op& o : ops) if (o.text && o.s == s) { *col = o.colour; return true; } return false; }
+static bool asking_strip() { return has_text("DARK BLUE CLICK: OK   ORANGE CLICK: CANCEL") && has_text("CANCEL"); }
+static void lapse() { ms_now += Q_MS + 50; }                              // past the question's time, no frame between
+// Texts on one row must not overlap, and none may leave the screen (scale 1 and 2 rows, as painted).
+static u32 overlaps() {
+    u32 bad = 0;
+    for (size_t i = 0; i < ops.size(); ++i) {
+        const Op& a = ops[i]; if (!a.text || a.s.empty()) continue;
+        int aw = text_w(a.s.c_str(), a.sc);
+        if (a.x < 0 || a.x + aw > 480) { printf("  off screen: '%s'\n", a.s.c_str()); ++bad; }
+        for (size_t j = i + 1; j < ops.size(); ++j) {
+            const Op& b = ops[j]; if (!b.text || b.s.empty() || b.y != a.y || b.sc != a.sc) continue;
+            bool covered = false;                                 // a box painted between them (the question's band) wipes the first
+            for (size_t k = i + 1; k < j; ++k) if (!ops[k].text && ops[k].y <= a.y && ops[k].y + ops[k].h >= a.y + 7 * a.sc && ops[k].x <= a.x && ops[k].x + ops[k].w >= a.x + aw) covered = true;
+            if (covered) continue;
+            int bw = text_w(b.s.c_str(), b.sc);
+            if (a.x < b.x + bw && b.x < a.x + aw) { printf("  overlap: '%s' / '%s'\n", a.s.c_str(), b.s.c_str()); ++bad; }
+        }
+    }
+    return bad;
+}
+static void ck_screen(const char* where) { frame(); u32 n = overlaps(); if (n) printf("  (%s)\n", where); CK(n == 0); }
+
+static void test_p28_back_and_aliases() {
+    reset(); learn(0, 0); press(2); frame();
+    std::vector<u8> pat = step_bytes();
+    // GROOVE, STEP FX, EDIT, FILL: the orange click goes back to the grid; the old ways still do
+    gpage(); CK(st.view == 1); click(CLICK_ORANGE); frame(); CK(st.view == 0 && st.flv == 0);
+    gpage(); shclick(CLICK_WHITE); frame(); CK(st.view == 1); shclick(CLICK_ORANGE); frame(); CK(st.view == 0);   // pack 29: Shift + white never leaves; Shift + orange does
+    fxpage(); CK(st.fxv == 1); click(CLICK_ORANGE); frame(); CK(st.fxv == 0 && st.flv == 0);
+    fxpage(); fxpage(); CK(st.fxv == 0);                                 // Shift + orange, as before
+    epage(); CK(st.edv == 1); click(CLICK_ORANGE); frame(); CK(st.edv == 0 && st.flv == 0);
+    epage(); click(CLICK_WHITE); shclick(CLICK_WHITE); frame(); CK(st.edv == 1); shclick(CLICK_ORANGE); frame(); CK(st.edv == 0);   // pack 29: white never leaves; Shift + orange does
+    click(CLICK_ORANGE); frame(); CK(st.flv == 1); click(CLICK_ORANGE); frame(); CK(st.flv == 0);
+    // ARRANGE, ROLES, FILL EDIT: back to FILL
+    aopen(); CK(st.alv == 1); click(CLICK_ORANGE); frame(); CK(st.alv == 0 && st.flv == 1);
+    aopen(); shclick(CLICK_ORANGE); frame(); CK(st.alv == 0 && st.flv == 1);
+    ropen(); CK(st.rlv == 1); click(CLICK_ORANGE); frame(); CK(st.rlv == 0 && st.flv == 1);
+    ropen(); shclick(CLICK_BLUE); frame(); CK(st.rlv == 0 && st.flv == 1);
+    fe_open(); CK(st.fev == 1); click(CLICK_ORANGE); frame(); CK(st.fev == 0 && st.flv == 1);
+    click(CLICK_ORANGE); frame(); CK(st.flv == 0 && step_bytes() == pat);
+    // the new click jobs: GROOVE's white click is FIXED/LIVE only; EDIT's dark blue click runs only
+    gpage(); u32 ht = st.htime, m0 = st.hmode; click(CLICK_WHITE); frame(); CK(st.view == 1 && st.hmode != m0 && st.htime == ht && step_bytes() == pat);
+    click(CLICK_WHITE); frame(); CK(st.hmode == m0); click(CLICK_ORANGE); frame(); CK(st.view == 0 && st.hmode == m0);
+    epage(); u32 sc0 = ed.scope, tg0 = ed.target; click(CLICK_BLUE); frame(); CK(st.edv == 1 && ed.scope == sc0 && ed.target == tg0 && ed.clip_scope == sc0 + 1 && learn_wait == 0 && step_bytes() == pat);   // COPY ran
+    click(CLICK_ORANGE); frame(); CK(st.edv == 0);
+    // the grid's clicks are unchanged
+    click(CLICK_BLUE); frame(); CK(learn_wait == st.lane + 1); click(CLICK_BLUE); frame(); CK(learn_wait == 0);
+    click(CLICK_TAN); frame(); CK(step_bytes() != pat); click(CLICK_TAN); frame(); CK(step_bytes() == pat);
+    shclick(CLICK_BLUE); frame(); CK(lanes[st.lane].mute == 1); shclick(CLICK_BLUE); frame(); CK(lanes[st.lane].mute == 0);
+    shclick(CLICK_TAN); frame(); CK(lanes[st.lane].solo == 1); shclick(CLICK_TAN); frame(); CK(lanes[st.lane].solo == 0);
+    // FILL's clicks are unchanged
+    fsetup(PT_SOUL, 3, 70, 1); u32 g = fill_gens; fgen(); CK(fill_gens == g + 1 && fill_cand.on);
+    u32 rq = fill_req; faud(); CK(fill_req == rq + 1);
+    fslot(2); flock(); CK(rec_same(fill_slot[2], fill_cand) && st.q == 0);   // an empty slot: no question
+    rq = fill_req; faslot(); CK(fill_req == rq + 1);
+    // FILL EDIT's Shift + white: nothing but the way back; never a CLEAR, never a question
+    fe_open(); FillRec s2 = fill_slot[2]; for (int i = 0; i < 4; ++i) { shclick(CLICK_WHITE); frame(); ms_now += 600; }
+    CK(st.fev == 1 && st.q == 0 && rec_same(fill_slot[2], s2) && page_says("ORANGE CLICK: BACK TO FILL"));
+    fsetup(PT_SOUL, 3, 70, 1); fgen(); ms_now += 3000; frame(); CK(page_says("TAN CLICK AUDITIONS"));
+    fe_open(); frame(); CK(page_says("DARK BLUE CLICK AUDITIONS") && !page_says(": TAN CLICK AUDITIONS"));   // FILL EDIT's audition is the dark blue click
+}
+
+static void test_p28_questions() {
+    // ---- EDIT: PASTE (dark blue asks; the guard; OK; orange; turn; lapse; repeat)
+    ereset(2); std::vector<u8> pat = step_bytes(); std::vector<u32> keep = keep_bytes();
+    ed_set(SC_BAR, 0, A_COPY); exec_(); ed_set(SC_BAR, 1, A_PASTE);
+    click(CLICK_BLUE); frame(); CK(st.q == Q_EDIT && ask_pub == Q_EDIT && step_bytes() == pat && asking_strip() && page_says("PASTE THE CLIPBOARD INTO BAR 2?"));
+    { unsigned col = 0; CK(op_colour("OK", &col) && col == FAINT); }                    // the guard: OK dim
+    for (int i = 0; i < 5; ++i) { click(CLICK_BLUE); frame(); } CK(st.q == Q_EDIT && step_bytes() == pat);   // a quick double (or more) click never confirms
+    ms_now += Q_GUARD_MS; frame(); { unsigned col = 0; CK(op_colour("OK", &col) && col == INK); }
+    click(CLICK_ORANGE); frame(); CK(st.q == 0 && ask_pub == 0 && st.edv == 1 && step_bytes() == pat);    // cancel: nothing, the page stays
+    click(CLICK_BLUE); frame(); u32 s0 = ed.scope, t0 = ed.target, a0 = ed.action;
+    for (u32 k = 0; k < 4; ++k) { CK(input(OP1F_TURN, k, 3 * 1024) == 1); frame(); CK(st.q == 0 && ed.scope == s0 && ed.target == t0 && ed.action == a0 && step_bytes() == pat); click(CLICK_BLUE); frame(); }   // each knob's turn: cancels, changes nothing
+    CK(st.q == Q_EDIT); lapse(); q_ok(); CK(st.q == Q_EDIT || st.q == 0); CK(step_bytes() == pat);          // lapsed: the click after it never runs the paste (it asks again)
+    if (st.q) { click(CLICK_ORANGE); frame(); }
+    click(CLICK_BLUE); frame(); wait_ms(2100); CK(st.q == 0 && step_bytes() == pat && !asking_strip());   // lapses by itself
+    click(CLICK_BLUE); frame(); q_ok(); CK(st.q == 0 && step_bytes() != pat && keep_bytes() == keep && ed.undo_scope == SC_BAR + 1);   // OK after the guard: pasted
+    std::vector<u8> pasted = step_bytes();
+    // ---- input isolation: every other click is taken and does nothing; the transport stays
+    ed_set(SC_BAR, 2, A_CLEAR); click(CLICK_BLUE); frame(); CK(st.q == Q_EDIT);
+    CK(input(OP1F_DOWN, CLICK_TAN) == 1 && input(OP1F_DOWN, CLICK_WHITE) == 1 && input(OP1F_DOWN_SHIFT, CLICK_BLUE) == 1 && input(OP1F_DOWN_SHIFT, CLICK_TAN) == 1 && input(OP1F_DOWN_SHIFT, CLICK_WHITE) == 1);
+    CK(input(OP1F_DOWN_SHIFT, KEY_T3) == 1); frame(); CK(st.q == Q_EDIT && st.edv == 1 && step_bytes() == pasted && lanes[0].mute == 0 && lanes[0].solo == 0);
+    t2(); tick(); CK(transport == TR_PLAY && st.q == Q_EDIT); t3(); tick(); CK(transport == TR_STOP);
+    shclick(CLICK_ORANGE); frame(); CK(st.q == 0 && st.edv == 1 && step_bytes() == pasted);             // Shift + orange cancels too
+    // ---- undo (Shift + T3): asks; OK undoes; orange cancels; a lapse does nothing; nothing to undo says so
+    eclose(); CK(input(OP1F_DOWN_SHIFT, KEY_T3) == 1); frame(); CK(st.q == Q_EDIT && st.q_arg == A_UNDO && page_says("UNDO THE PASTE INTO BAR 2?") && asking_strip() && !page_says("ARM TAPE"));
+    sht3(); CK(st.q == Q_EDIT && step_bytes() == pasted);                                               // Shift + T3 again: never an OK
+    { unsigned col = 0; CK(op_colour("OK", &col) && col == INK); }                                      // asked without a dark blue click: no guard
+    click(CLICK_ORANGE); frame(); CK(st.q == 0 && st.flv == 0 && step_bytes() == pasted);              // cancel: the grid stays (no FILL page)
+    sht3(); lapse(); frame(); CK(st.q == 0 && step_bytes() == pasted);
+    { u32 sp0 = st.step; sht3(); turn(1, 2); frame(); CK(st.q == 0 && step_bytes() == pasted && st.step == sp0); }              // the turn cancels; the step stays
+    sht3(); click(CLICK_BLUE); frame(); CK(st.q == 0 && step_bytes() == pat && ed.undo_scope == 0 && learn_wait == 0);   // OK: undone, and no learn started
+    sht3(); CK(st.q == 0 && page_says("NOTHING TO UNDO"));
+    epage(); sht3(); CK(st.q == 0 && page_says("NOTHING TO UNDO")); eclose();
+    // ---- other pages: Shift + T3 is taken and changes nothing
+    ed_set(SC_BAR, 1, A_PASTE); exec_(); exec_(); CK(ed.undo_scope != 0); eclose(); pasted = step_bytes();
+    gpage(); CK(input(OP1F_DOWN_SHIFT, KEY_T3) == 1); frame(); CK(st.q == 0 && page_says("NO UNDO ON THIS PAGE") && step_bytes() == pasted); gpage();
+    fxpage(); sht3(); CK(st.q == 0 && step_bytes() == pasted); fxpage();
+    fopen_page(); sht3(); CK(st.q == 0 && step_bytes() == pasted && page_says("NO UNDO ON THIS PAGE"));
+    aopen(); sht3(); CK(st.q == 0); aclose(); ropen(); sht3(); CK(st.q == 0); click(CLICK_ORANGE); frame(); click(CLICK_ORANGE); frame();
+    CK(st.flv == 0 && ed.undo_scope != 0 && step_bytes() == pasted);
+    // off the page, or not POCKET's: not taken (the unit's own)
+    { Op1fInput e; memset(&e, 0, sizeof e); e.bytes = 40; e.what = OP1F_DOWN_SHIFT; e.key = KEY_T3; e.mine = 0; CK(pocket_input(&e) == 0); }
+
+    // ---- FILL: REPLACE (white asks; white again never; OK; cancel; lapse; isolation)
+    fsetup(PT_SOUL, 3, 70, 1); fgen(); fslot(0); flock(); FillRec a = fill_slot[0]; fgen(); CK(!rec_same(fill_cand, a));
+    flock(); CK(st.q == Q_REPLACE && page_says("REPLACE SLOT A?") && asking_strip() && !page_says("PRESET") && !page_says("DK BLUE GENERATE"));
+    { unsigned col = 0; CK(op_colour("OK", &col) && col == INK); }
+    for (int i = 0; i < 3; ++i) { flock(); ms_now += 600; } CK(st.q == Q_REPLACE && rec_same(fill_slot[0], a));   // the white click again never confirms
+    u32 g = fill_gens, rq = fill_req; FillRec cand = fill_cand;
+    click(CLICK_TAN); shclick(CLICK_TAN); shclick(CLICK_WHITE); shclick(CLICK_BLUE); frame();
+    CK(st.q == Q_REPLACE && fill_req == rq && st.fev == 0 && st.rlv == 0 && rec_same(fill_cand, cand) && fill_gens == g);   // no audition, no FILL EDIT, no ROLES
+    u32 p0 = st.fpreset, i0 = st.fint, sl0 = st.fslot, d0 = st.fdur;
+    turn(2, 1); frame(); CK(st.q == 0 && st.fslot == sl0 && rec_same(fill_slot[0], a));               // turn: cancels, the slot knob did not move
+    flock(); turn(0, 1); turn(1, 1); turn(3, 1); frame(); CK(st.q == 0 && st.fpreset == p0 && st.fint == i0 && st.fdur == d0);
+    flock(); click(CLICK_ORANGE); frame(); CK(st.q == 0 && st.flv == 1 && rec_same(fill_slot[0], a));  // orange cancels; FILL stays
+    flock(); lapse(); click(CLICK_BLUE); frame(); CK(st.q == 0 && rec_same(fill_slot[0], a));          // lapsed: the click is not an OK
+    flock(); g = fill_gens; rq = fill_req; q_ok(); CK(st.q == 0 && rec_same(fill_slot[0], fill_cand) && fill_gens == g && fill_req == rq && page_says("LOCKED INTO A"));   // OK: locked; not a GENERATE
+    // ---- FILL: GENERATE over unsaved edits (dark blue asks; the guard)
+    fe_open(); fe_lane(fill_cand.s[0].lane); CK(fe_seek(fill_cand.s[0].lane, fill_cand.s[0].t)); turn(3, -4); frame(); CK(cand_unsaved());
+    click(CLICK_ORANGE); frame(); CK(st.fev == 0 && st.flv == 1);
+    FillRec edited = fill_cand; g = fill_gens;
+    fgen(); CK(st.q == Q_DISCARD && page_says("DISCARD YOUR EDITS AND GENERATE?") && rec_same(fill_cand, edited));
+    fgen(); fgen(); CK(st.q == Q_DISCARD && rec_same(fill_cand, edited) && fill_gens == g);            // inside the guard: nothing
+    click(CLICK_ORANGE); frame(); CK(st.q == 0 && rec_same(fill_cand, edited) && st.flv == 1);
+    fgen(); q_ok(); CK(st.q == 0 && fill_gens == g + 1 && !cand_unsaved());
+    // ---- FILL EDIT: CLEAR (Shift + orange asks; repeat cancels; OK clears; not in the arrangement)
+    fslot(2); flock(); fok(); CK(fill_slot[2].on);
+    fe_open(); FillRec c2 = fill_slot[2];
+    shclick(CLICK_ORANGE); frame(); CK(st.q == Q_CLEAR && page_says("CLEAR SLOT C?") && asking_strip() && !page_says("POSITION"));
+    shclick(CLICK_ORANGE); frame(); CK(st.q == 0 && rec_same(fill_slot[2], c2) && st.fev == 1);         // the gesture again: cancels, never confirms
+    shclick(CLICK_ORANGE); frame(); rq = fill_req; lapse(); q_ok(); CK(rec_same(fill_slot[2], c2) && fill_req == rq);
+    if (st.q) { click(CLICK_ORANGE); frame(); }
+    shclick(CLICK_ORANGE); frame(); rq = fill_req; q_ok(); CK(st.q == 0 && !fill_slot[2].on && fill_req == rq && st.fev == 1 && page_says("CLEARED C"));   // OK: cleared, no audition
+    // ---- FILL EDIT: LOCK into a full slot (white asks), discard questions (Shift + dark blue, Shift + tan), undo all (Shift + T3)
+    fe_lane(fill_cand.s[0].lane); CK(fe_seek(fill_cand.s[0].lane, fill_cand.s[0].t)); turn(3, -2); frame(); CK(cand_unsaved()); edited = fill_cand;
+    shclick(CLICK_BLUE); frame(); CK(st.q == Q_DISCARD && page_says("DISCARD YOUR EDITS FOR A NEW EMPTY FILL?"));
+    shclick(CLICK_BLUE); frame(); ms_now += 600; shclick(CLICK_BLUE); frame(); CK(st.q == Q_DISCARD && rec_same(fill_cand, edited));   // repeat: never
+    click(CLICK_ORANGE); frame(); CK(st.q == 0 && st.fev == 1 && rec_same(fill_cand, edited));
+    fe_slot(0); CK(st.fev == 1 && rec_same(fill_cand, edited));
+    shclick(CLICK_TAN); frame(); CK(st.q == Q_DISCARD && page_says("DISCARD YOUR EDITS AND LOAD THE SLOT?")); shclick(CLICK_TAN); frame(); CK(rec_same(fill_cand, edited));
+    turn(0, 1); frame(); CK(st.q == 0 && rec_same(fill_cand, edited));
+    sht3(); CK(st.q == Q_DISCARD && page_says("UNDO ALL EDITS?") && st.q_arg == FE_REVERT); sht3(); shclick(CLICK_ORANGE); frame(); CK(st.q == 0 && rec_same(fill_cand, edited));   // Shift + T3 again: never; Shift + orange: cancels
+    sht3(); lapse(); frame(); CK(st.q == 0 && rec_same(fill_cand, edited));
+    sht3(); rq = fill_req; q_ok(); CK(st.q == 0 && !cand_unsaved() && fill_req == rq && page_says("EDITS UNDONE"));   // OK: undone, no audition
+    sht3(); CK(st.q == 0);                                                                                // nothing unsaved: nothing to ask
+    fe_lane(fill_cand.s[0].lane); CK(fe_seek(fill_cand.s[0].lane, fill_cand.s[0].t)); turn(3, -2); frame(); edited = fill_cand; CK(cand_unsaved());
+    fe_slot(0); a = fill_slot[0]; CK(a.on);
+    click(CLICK_WHITE); frame(); CK(st.q == Q_REPLACE && page_says("REPLACE SLOT A?")); click(CLICK_WHITE); frame(); ms_now += 600; click(CLICK_WHITE); frame(); CK(rec_same(fill_slot[0], a));
+    rq = fill_req; q_ok(); CK(st.q == 0 && rec_same(fill_slot[0], edited) && fill_req == rq);           // OK: locked, not an audition
+    // ---- a question never outlives a tape change
+    fsetup(PT_SOUL, 3, 70, 1); fgen(); fslot(0); flock(); fgen(); flock(); CK(st.q == Q_REPLACE);
+    sim_new(); settle(); CK(st.q == 0 && ask_pub == 0);
+}
+
+static void test_p28_footers_and_screens() {
+    reset(); learn(0, 0); press(2); frame();
+    auto shift_on = [](bool on) { input(on ? OP1F_DOWN : OP1F_UP, 38); frame(); };
+    // the grid
+    CK(page_says("T2") && page_says("ARM TAPE") && !page_says("SHIFT: DK BLUE MUTE")); ck_screen("grid");
+    shift_on(true); CK(page_says("SHIFT: DK BLUE MUTE  TAN SOLO  WHITE GROOVE  ORANGE FX  T2 ARM  T3 UNDO") && !page_says("ARM TAPE")); ck_screen("grid shift");
+    CK(st.lane == 0 && learn_wait == 0); shift_on(false); CK(!page_says("SHIFT: DK BLUE MUTE"));
+    // every page, plain and with Shift
+    struct P { void (*open)(); void (*close)(); const char* plain; const char* sh; const char* name; };
+    static const P pages[] = {
+        { [] { gpage(); }, [] { click(CLICK_ORANGE); frame(); }, "ORANGE CLICK: BACK   WHITE CLICK: FIXED/LIVE", "SHIFT: ORANGE CLICK BACK   T2 ARMS THE TAPE", "groove" },
+        { [] { fxpage(); }, [] { click(CLICK_ORANGE); frame(); }, "ORANGE CLICK: BACK", "SHIFT: ORANGE CLICK BACK   TAN TURN THE BAR   T2 ARMS THE TAPE", "step fx" },
+        { [] { epage(); }, [] { click(CLICK_ORANGE); frame(); }, "ORANGE CLICK: BACK   DARK BLUE CLICK: RUN", "SHIFT: ORANGE CLICK BACK   T3 UNDO (ASKS)   T2 ARMS THE TAPE", "edit" },
+        { [] { fopen_page(); }, [] { click(CLICK_ORANGE); frame(); }, "ORANGE BACK  DK BLUE GENERATE  TAN AUDITION  WHITE LOCK", "SHIFT: DK BLUE ROLES  TAN SLOT  WHITE FILL EDIT  ORANGE ARRANGE", "fill" },
+        { [] { aopen(); }, [] { click(CLICK_ORANGE); frame(); click(CLICK_ORANGE); frame(); }, "ORANGE CLICK: BACK  TAN CLICK: NO FILL  WHITE CLICK: ON/OFF", "SHIFT: ORANGE CLICK BACK   T2 ARMS THE TAPE", "arrange" },
+        { [] { ropen(); }, [] { click(CLICK_ORANGE); frame(); click(CLICK_ORANGE); frame(); }, "ORANGE CLICK: BACK TO FILL", "SHIFT: ORANGE CLICK BACK   T2 ARMS THE TAPE", "roles" },
+        { [] { fe_open(); }, [] { click(CLICK_ORANGE); frame(); click(CLICK_ORANGE); frame(); }, "ORANGE BACK  DK BLUE AUDITION  TAN ADD/REMOVE  WHITE LOCK", "SHIFT: DK BLUE NEW  TAN LOAD  ORANGE CLEAR  T3 UNDO ALL", "fill edit" },
+    };
+    for (const P& p : pages) {
+        p.open(); frame();
+        bool ok1 = page_says(p.plain) && !page_says(p.sh); ck_screen(p.name);
+        shift_on(true); bool ok2 = page_says(p.sh) && !page_says(p.plain); ck_screen(p.name);
+        shift_on(false); bool ok3 = page_says(p.plain);
+        if (!(ok1 && ok2 && ok3)) printf("  footer of %s\n", p.name);
+        CK(ok1 && ok2 && ok3);
+        p.close(); CK(st.view == 0 && st.fxv == 0 && st.edv == 0 && st.flv == 0);
+    }
+    // the frame's own Shift flag works too; leaving the page forgets a held Shift
+    input(OP1F_DOWN, 38); pocket_shown(DRUM, 0); frame(false); page_up(true); frame(); CK(st.shift == 0);
+    // a question hides the page's labels and footer (also while Shift is held), on every page that asks
+    fsetup(PT_SOUL, 3, 70, 1); fgen(); fslot(0); flock(); fgen(); flock(); CK(st.q == Q_REPLACE);
+    CK(asking_strip() && !page_says("PRESET") && !page_says("INTENSITY") && !page_says("DK BLUE GENERATE")); ck_screen("fill question");
+    shift_on(true); CK(asking_strip() && !page_says("SHIFT: DK BLUE ROLES")); ck_screen("fill question shift"); shift_on(false);
+    scene("80-question-replace");
+    click(CLICK_ORANGE); frame();
+    ereset(2); ed_set(SC_BAR, 1, A_CLEAR); click(CLICK_BLUE); frame();
+    CK(asking_strip() && page_says("CLEAR BAR 2?") && !page_says("SCOPE") && !page_says("DARK BLUE CLICK: RUN")); ck_screen("edit question");
+    scene("81-question-edit-guard");
+    click(CLICK_ORANGE); frame(); eclose();
+    ed_set(SC_BAR, 1, A_CLEAR); exec_(); exec_(); eclose(); sht3();
+    CK(asking_strip() && page_says("UNDO THE CLEAR OF BAR 2?") && !page_says("LANE") && !page_says("T2")); ck_screen("grid undo question");
+    scene("82-question-undo-grid");
+    click(CLICK_ORANGE); frame();
+    shift_on(true); scene("83-grid-shift"); shift_on(false);
+    fopen_page(); shift_on(true); scene("84-fill-shift"); shift_on(false);
+    fsetup(PT_SOUL, 3, 70, 1); fgen(); fe_open(); fe_lane(fill_cand.s[0].lane); CK(fe_seek(fill_cand.s[0].lane, fill_cand.s[0].t)); turn(3, -3); frame(); sht3(); CK(page_says("UNDO ALL EDITS?")); ck_screen("fill edit question");
+    scene("85-question-undo-all");
+    click(CLICK_ORANGE); frame(); shift_on(true); scene("86-fill-edit-shift"); shift_on(false);
+    click(CLICK_ORANGE); frame(); click(CLICK_ORANGE); frame(); CK(st.flv == 0);
+    gpage(); frame(); scene("87-groove-page"); ck_screen("groove");
+    // learning: the line says how to cancel, and the groove line gives it room
+    click(CLICK_ORANGE); frame(); st.gpreset = 2; st.gint = 75; st.htime = 50; st.dirty = 1; frame();
+    click(CLICK_BLUE); frame(); CK(page_says("LEARNING: PRESS A DRUM KEY   DARK BLUE CLICK: CANCEL") && !page_says("GROOVE DETROIT")); ck_screen("learning");
+    click(CLICK_BLUE); frame(); CK(learn_wait == 0 && page_says("GROOVE DETROIT"));
+    // Help: the new rows
+    click(CLICK_ORANGE); frame();
+    bool hr = false, ha = false; for (u32 p = 0; p < 2; ++p) for (u32 r = 0; r < HELP_FILL[p].n; ++r) { std::string t = HELP_FILL[p].row[r].text; if (t.find("ROLES") != std::string::npos) hr = true; if (t.find("ARRANGE") != std::string::npos) ha = true; }
+    CK(hr && ha);
+    bool fe3 = false; for (u32 p = 0; p < 2; ++p) for (u32 r = 0; r < HELP_FEDIT[p].n; ++r) if (std::string(HELP_FEDIT[p].row[r].text).find("SHIFT T3") != std::string::npos) fe3 = true; CK(fe3);
+    bool g3 = false; for (u32 p = 0; p < 5; ++p) for (u32 r = 0; r < HELP_GRID[p].n; ++r) if (std::string(HELP_GRID[p].row[r].text).find("SHIFT T3") != std::string::npos) g3 = true; CK(g3);
+    // no on-screen text names an encoder "BLUE" without "DARK" or "DK"
+    std::vector<std::string> all; for (u32 p = 0; p < 5; ++p) for (u32 r = 0; r < HELP_GRID[p].n; ++r) all.push_back(HELP_GRID[p].row[r].text);
+    const HelpPage* hs[] = { HELP_GROOVE, HELP_FX, HELP_EDIT, HELP_FILL, HELP_ARR, HELP_ROLES, HELP_FEDIT };
+    for (const HelpPage* h : hs) for (u32 p = 0; p < 2; ++p) for (u32 r = 0; r < h[p].n; ++r) { all.push_back(h[p].row[r].text); CK(strlen(h[p].row[r].text) <= HELP_COLS); }
+    for (auto& t : all) { size_t k = t.find("BLUE"); bool ok = k == std::string::npos || (k >= 5 && t.compare(k - 5, 5, "DARK ") == 0) || (k >= 3 && t.compare(k - 3, 3, "DK ") == 0) || t.find("BLUE EARLY") != std::string::npos; if (!ok) printf("  help names BLUE: %s\n", t.c_str()); CK(ok); }
+}
+
+// ---------------------------------------------------------------- pack 29: orange is the way back on every page, white never; every question one way
+static std::string foot_text() { for (const Op& o : ops) if (o.text && o.y == LEG_Y && o.x == 4) return o.s; return ""; }
+static u32 where_now() { return st.fev ? 7u : st.alv ? 5u : st.rlv ? 6u : st.flv ? 4u : st.edv ? 3u : st.fxv ? 2u : st.view ? 1u : 0u; }   // 0 grid, 1 GROOVE, 2 STEP FX, 3 EDIT, 4 FILL, 5 ARRANGE, 6 ROLES, 7 FILL EDIT
+static const HelpPage* help_of(u32 w) { return w == 1 ? HELP_GROOVE : w == 2 ? HELP_FX : w == 3 ? HELP_EDIT : w == 4 ? HELP_FILL : w == 5 ? HELP_ARR : w == 6 ? HELP_ROLES : HELP_FEDIT; }
+static void open_page(u32 w) {
+    if (w == 1) gpage(); else if (w == 2) fxpage(); else if (w == 3) { click(CLICK_WHITE); frame(); }
+    else { fopen_page(); if (w == 5) { shclick(CLICK_ORANGE); frame(); } else if (w == 6) { shclick(CLICK_BLUE); frame(); } else if (w == 7) { shclick(CLICK_WHITE); frame(); } }
+}
+static void to_grid() { for (int i = 0; i < 4 && (where_now() || st.q); ++i) { click(CLICK_ORANGE); frame(); } }
+
+static void test_p29_back_everywhere() {
+    static const u32 parent[8] = { 0, 0, 0, 0, 0, 4, 4, 4 };
+    static const char* const name[8] = { "grid", "GROOVE", "STEP FX", "EDIT", "FILL", "ARRANGE", "ROLES", "FILL EDIT" };
+    fsetup(PT_SOUL, 3, 70, 1); fgen(); fslot(1); flock(); fgen(); to_grid();   // a locked slot B and a candidate
+    for (u32 w = 1; w <= 7; ++w) {
+        // the plain orange click: down and up, as the unit sends them: one step back, once
+        open_page(w); CK(where_now() == w);
+        CK(input(OP1F_DOWN, CLICK_ORANGE) == 1); input(OP1F_UP, CLICK_ORANGE); frame();
+        if (where_now() != parent[w]) printf("  orange click on %s went to %s\n", name[w], name[where_now()]);
+        CK(where_now() == parent[w]); to_grid();
+        // white, plain and with Shift, never leaves (FILL: LOCK / FILL EDIT go forward; FILL EDIT: LOCK / the hint)
+        open_page(w);
+        click(CLICK_WHITE); frame(); if (st.q) { click(CLICK_ORANGE); frame(); }
+        CK(where_now() == w);
+        shclick(CLICK_WHITE); frame(); if (st.q) { click(CLICK_ORANGE); frame(); }
+        if (w == 4) { CK(where_now() == 7); click(CLICK_ORANGE); frame(); }     // FILL's Shift + white opens FILL EDIT (forward)
+        if (where_now() != w) printf("  white on %s went to %s\n", name[w], name[where_now()]);
+        CK(where_now() == w);
+        // Shift + orange: back too, except where Shift + orange has a job of its own (FILL: ARRANGE; FILL EDIT: CLEAR, which asks)
+        shclick(CLICK_ORANGE); frame();
+        if (w == 4) CK(where_now() == 5); else if (w == 7) { CK(where_now() == 7 && st.q == Q_CLEAR); click(CLICK_ORANGE); frame(); CK(st.q == 0 && fill_slot[1].on); }
+        else CK(where_now() == parent[w]);
+        to_grid();
+        // the screen: the footer starts with the orange click, never pairs white with back; Help's back row is orange
+        open_page(w); frame();
+        std::string f = foot_text();
+        bool ok = f.compare(0, 6, "ORANGE") == 0 && f.find("WHITE CLICK: BACK") == std::string::npos && f.find("WHITE BACK") == std::string::npos;
+        if (!ok) printf("  footer of %s: '%s'\n", name[w], f.c_str());
+        CK(ok);
+        input(OP1F_DOWN, 38); frame(); std::string fs_ = foot_text(); input(OP1F_UP, 38); frame();
+        CK(fs_.find("WHITE CLICK: BACK") == std::string::npos && fs_.find("SHIFT + WHITE") == std::string::npos);
+        if (w != 4 && w != 7) { bool sb = fs_.compare(0, 24, "SHIFT: ORANGE CLICK BACK") == 0; if (!sb) printf("  shift footer of %s: '%s'\n", name[w], fs_.c_str()); CK(sb); }
+        const HelpPage* h = help_of(w); bool orange_back = false, white_back = false;
+        for (u32 p = 0; p < 2; ++p) for (u32 r = 0; r < h[p].n; ++r) { std::string t = h[p].row[r].text; if (t.find("BACK") == std::string::npos) continue; if (h[p].row[r].sw == 4 && h[p].row[r].col == 0) orange_back = true; if (h[p].row[r].sw == 3) white_back = true; }
+        if (!orange_back || white_back) printf("  help of %s: orange back %d, white back %d\n", name[w], orange_back, white_back);
+        CK(orange_back && !white_back);
+        help_set(1); frame(); CK(has_text("CLICK: BACK")); help_set(0); frame();
+        to_grid(); CK(where_now() == 0);
+    }
+    // the grid's own white and orange clicks are unchanged: EDIT and FILL
+    click(CLICK_WHITE); frame(); CK(where_now() == 3); to_grid(); click(CLICK_ORANGE); frame(); CK(where_now() == 4); to_grid();
+}
+
+static void test_p29_split_question() {
+    reset(); edit_a(); wait_ms(2500); u32 x = tp.bank; std::vector<u8> P = all_bytes();
+    tapes.push_back({ false, "" }); int b = (int)tapes.size() - 1;
+    std::string v = pend; sim_load(b); tapes[b] = { true, v };
+    settle(); CK(tp.st == TS_LOCK && tp.why == TL_AMBIG && persist_ready == 0); frame(); CK(page_says("SHIFT + TAN CLICK: GIVE IT ITS OWN COPY (ASKS)"));
+    CK(input(OP1F_TURN, 0, 1024) == 0 && input(OP1F_DOWN, CLICK_BLUE) == 0);          // no question: the knobs are not taken
+    frame(); CK(tp.st == TS_LOCK);
+    shclick(CLICK_TAN); frame(); CK(split_ask_pub && page_says("GIVE THIS TAPE ITS OWN COPY?") && page_says("DARK BLUE CLICK: OK   ORANGE CLICK: CANCEL"));
+    shclick(CLICK_TAN); frame(); shclick(CLICK_TAN); frame(); CK(tp.st == TS_LOCK && split_ask_pub);   // Shift + tan again never answers
+    CK(input(OP1F_DOWN, CLICK_ORANGE) == 1); frame(); CK(tp.st == TS_LOCK && !split_ask_pub);        // orange cancels
+    shclick(CLICK_TAN); frame(); CK(input(OP1F_TURN, 2, 1024) == 1); frame(); CK(tp.st == TS_LOCK && !split_ask_pub);   // a turn cancels (taken)
+    shclick(CLICK_TAN); frame(); ms_now += 2100; click(CLICK_BLUE); frame(); CK(tp.st == TS_LOCK && !split_ask_pub);  // lapsed: the click does nothing
+    shclick(CLICK_TAN); frame(); click(CLICK_BLUE); settle();
+    CK(persist_ready && tp.bank != x && all_bytes() == P && !split_ask_pub);         // OK: its own copy
+}
+
 int main() {
     test_toggle();
     test_learn();
@@ -4727,6 +5027,11 @@ int main() {
     test_p52_close_and_ops();
     test_p52_custom_load_cancel();
     test_p52_play_and_keep();
+    test_p28_back_and_aliases();
+    test_p28_questions();
+    test_p28_footers_and_screens();
+    test_p29_back_everywhere();
+    test_p29_split_question();
     audition_export();
     test_octave();
     test_page();

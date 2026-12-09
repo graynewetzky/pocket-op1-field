@@ -375,7 +375,8 @@ static void build_schedule(Sched* out, const Lane* ls, const Groove* g, const Hu
 
 static volatile u32 transport, restart;                         // the input function's (and run's; tick's at a tape start or stop)
 static volatile u32 persist_ready;                               // the frame function's: key and input act only once the tape's pattern is restored
-static volatile u32 tape_lock_pub, split_clicks;                 // the frame function's: why the page is locked (0: not locked); the input function's: Shift + tan clicks while locked
+static volatile u32 tape_lock_pub, split_clicks, split_ok, split_cancel, split_ask_pub;   // pack 29: the split's question (dark blue OK, orange or a turn cancels), and the frame's: it is up
+static volatile u32 tape_lock_pub_unused;                 // the frame function's: why the page is locked (0: not locked); the input function's: Shift + tan clicks while locked
 static volatile u32 tape_armed, tape_session, arm_toggles;      // armed for the next tape start; a tape session runs; Shift + T2 presses
 static volatile u32 tape_starts, tape_stops, sessions, tape_jumps;   // tick's counters
 static volatile u32 shown_where, shown_how;                     // `shown`'s
@@ -446,6 +447,8 @@ static volatile u32 arr_refusals, arr_started, arr_skipped;      // the input fu
 static volatile u32 arr_active_pub, arr_bar_pub;                 // tick's: an arrangement with fills plays; its bar (0-based)
 static volatile u32 arr_view, click_arr, click_aclear, click_aonoff, turn_abar, turn_aslot, turn_alen;   // the input function's (the ARRANGE page)
 static volatile u32 role_view, click_roles, turn_rlane, turn_rrole;   // the input function's (the ROLES page, phase 3.3)
+static volatile u32 ask_pub;                                    // the frame function's (pack 28): a question is up (its kind, Q_*): the input function routes the knobs to it
+static volatile u32 click_ok, click_cancel, click_undo, click_ehint, shift_key;   // the input function's (pack 28): a question's OK and cancel; Shift + T3; Shift + white in FILL EDIT; Shift held
 
 struct Req { u8 kind, lane, a, b; };
 static Req queue[QUEUE];
@@ -859,9 +862,19 @@ extern "C" void pocket_shown(unsigned where, unsigned how) {
 extern "C" int pocket_input(const Op1fInput* e) OP1F_NAMED("pocket_input");
 extern "C" int pocket_input(const Op1fInput* e) {
     if (e->bytes < (u32)INPUT_LEVEL_2) return 0;
+    if (e->key == 38u && e->what != (u32)OP1F_TURN) shift_key = e->what == (u32)OP1F_UP ? 0u : 1u;   // Shift, for the footers only (one word); never taken
     if (e->what == (u32)OP1F_UP && e->key == (u32)KEY_HELP) { help_set(0); return 0; }   // HELP released: the sheet goes, whatever page is up
     if (!persist_ready) {                                        // nothing acts before the tape's pattern is restored; locked: Shift + tan click is the split
-        if (tape_lock_pub && e->mine && shown_where == (u32)DRUM && e->what == (u32)OP1F_DOWN_SHIFT && e->key == (u32)CLICK_TAN) { ++split_clicks; return 1; }
+        if (!tape_lock_pub || !e->mine || shown_where != (u32)DRUM) return 0;
+        if (e->what == (u32)OP1F_DOWN_SHIFT && e->key == (u32)CLICK_TAN) { ++split_clicks; return 1; }   // asks (pack 29: once; it never answers)
+        if (split_ask_pub) {                                     // the split's question: as every question (pack 29)
+            if (e->what == (u32)OP1F_TURN) { if (e->key > 3u) return 0; ++split_cancel; return 1; }
+            if ((e->what == (u32)OP1F_DOWN || e->what == (u32)OP1F_DOWN_SHIFT) && e->key >= (u32)CLICK_BLUE && e->key <= (u32)CLICK_ORANGE) {
+                if (e->what == (u32)OP1F_DOWN && e->key == (u32)CLICK_BLUE) ++split_ok;
+                else if (e->key == (u32)CLICK_ORANGE) ++split_cancel;
+                return 1;
+            }
+        }
         return 0;
     }
     if (e->key == (u32)KEY_OCT_DOWN || e->key == (u32)KEY_OCT_UP) {    // the octave keys: taken on the page, untouched elsewhere
@@ -883,6 +896,19 @@ extern "C" int pocket_input(const Op1fInput* e) {
         if ((e->what == (u32)OP1F_DOWN || e->what == (u32)OP1F_DOWN_SHIFT) && ((e->key >= (u32)CLICK_BLUE && e->key <= (u32)CLICK_ORANGE) || (e->key >= (u32)KEY_T1 && e->key <= (u32)KEY_T4))) return 1;
         return 0;
     }
+    if (ask_pub) {                                               // a question is up (pack 28): dark blue click OK, orange click or any turn cancels; every other click is
+        if (e->what == (u32)OP1F_TURN) {                         // taken and does nothing (the gesture that asked never answers); T2, T3 and Shift + T2 stay the transport
+            if (e->key > 3u) return 0;
+            ++click_cancel;                                      // the turn cancels and changes nothing
+            return 1;
+        }
+        if ((e->what == (u32)OP1F_DOWN || e->what == (u32)OP1F_DOWN_SHIFT) && e->key >= (u32)CLICK_BLUE && e->key <= (u32)CLICK_ORANGE) {
+            if (e->what == (u32)OP1F_DOWN && e->key == (u32)CLICK_BLUE) ++click_ok;
+            else if (e->key == (u32)CLICK_ORANGE) ++click_cancel;
+            return 1;
+        }
+        if (e->what == (u32)OP1F_DOWN_SHIFT && e->key == (u32)KEY_T3) return 1;   // no second question over the first
+    }
     if (fedit_view) {                                            // FILL EDIT (v1.1, phase 5.2): see take_fedit. Shift turns: coarse (a 32nd, 10 velocity)
         if (e->what == (u32)OP1F_TURN) {
             int steps = e->turn >> 10;
@@ -902,8 +928,8 @@ extern "C" int pocket_input(const Op1fInput* e) {
             } else {
                 if (e->key == (u32)CLICK_BLUE) ++click_enew;          // a new empty fill
                 else if (e->key == (u32)CLICK_TAN) ++click_eload;     // the selected slot into the candidate
-                else if (e->key == (u32)CLICK_WHITE) ++click_fclear;  // CLEAR the slot (as FILL's was)
-                else ++click_erevert;                                 // undo every edit since generate, load or lock
+                else if (e->key == (u32)CLICK_WHITE) ++click_ehint;   // nothing but the way back (pack 28: never CLEAR, which went to Shift + orange)
+                else ++click_fclear;                                  // CLEAR the slot (asks; pack 28). Undo all edits is Shift + T3
             }
             return 1;
         }
@@ -972,11 +998,11 @@ extern "C" int pocket_input(const Op1fInput* e) {
             return 1;                                            // orange and the other shifted turns: nothing
         }
         if ((e->what == (u32)OP1F_DOWN || e->what == (u32)OP1F_DOWN_SHIFT) && e->key >= (u32)CLICK_BLUE && e->key <= (u32)CLICK_ORANGE) {
-            if (e->what == (u32)OP1F_DOWN_SHIFT && e->key == (u32)CLICK_ORANGE) ++click_fx;   // back to the grid
+            if (e->key == (u32)CLICK_ORANGE) ++click_fx;         // orange click (pack 28) or Shift + orange: back to the grid
             return 1;                                            // every other click: nothing here
         }
     }
-    if (edit_view) {                                             // the EDIT page: dark blue the scope, tan the target, white the action, orange click runs it; white click: back; T2, T3, Shift + T2 as ever
+    if (edit_view) {                                             // the EDIT page: dark blue the scope, tan the target, white the action; dark blue click runs it; orange click: back; T2, T3, Shift + T2 as ever
         if (e->what == (u32)OP1F_TURN) {
             int steps = e->turn >> 10;
             if (e->key > 3u) return 0;
@@ -986,8 +1012,8 @@ extern "C" int pocket_input(const Op1fInput* e) {
             return 1;                                            // orange and shifted turns: nothing
         }
         if ((e->what == (u32)OP1F_DOWN || e->what == (u32)OP1F_DOWN_SHIFT) && e->key >= (u32)CLICK_BLUE && e->key <= (u32)CLICK_ORANGE) {
-            if (e->what == (u32)OP1F_DOWN && e->key == (u32)CLICK_ORANGE) ++click_eexec;         // run, or confirm
-            else if (e->what == (u32)OP1F_DOWN && e->key == (u32)CLICK_WHITE) ++click_edit;      // back to the grid
+            if (e->what == (u32)OP1F_DOWN && e->key == (u32)CLICK_BLUE) ++click_eexec;           // run (pack 28: dark blue; PASTE, CLEAR, UNDO ask)
+            else if (e->key == (u32)CLICK_ORANGE) ++click_edit;  // back to the grid: the orange click, Shift or not (pack 29: white never leaves)
             return 1;                                            // every other click: nothing here
         }
     }
@@ -1002,8 +1028,8 @@ extern "C" int pocket_input(const Op1fInput* e) {
             return 1;                                            // shifted turns: nothing
         }
         if ((e->what == (u32)OP1F_DOWN || e->what == (u32)OP1F_DOWN_SHIFT) && e->key >= (u32)CLICK_BLUE && e->key <= (u32)CLICK_ORANGE) {
-            if (e->what == (u32)OP1F_DOWN_SHIFT && e->key == (u32)CLICK_WHITE) ++click_groove;   // back to the grid
-            else if (e->what == (u32)OP1F_DOWN && e->key == (u32)CLICK_ORANGE) ++click_hmode;    // FIXED or LIVE
+            if (e->key == (u32)CLICK_ORANGE) ++click_groove;    // back to the grid: the orange click, Shift or not (pack 29: white never leaves)
+            else if (e->what == (u32)OP1F_DOWN && e->key == (u32)CLICK_WHITE) ++click_hmode;     // FIXED or LIVE (pack 28: white)
             return 1;                                            // every other click: nothing here
         }
     }
@@ -1025,6 +1051,10 @@ extern "C" int pocket_input(const Op1fInput* e) {
                 else { tape_armed = tape_armed ? 0u : 1u; ++arm_toggles; }
             }
             op1f_unmask(was);
+            return 1;
+        }
+        if (e->key == (u32)KEY_T3) {                             // undo (pack 28): FILL EDIT's undo of every edit, elsewhere the last paste or clear; asks first. Taken on every page
+            if (fedit_view) ++click_erevert; else ++click_undo;
             return 1;
         }
         if (e->key == (u32)CLICK_BLUE) ++click_mute;
@@ -1077,10 +1107,11 @@ static struct {
     u32 msg_until, msg_kind, msg_lane, msg_arg;
     u32 countdown, lines, last_sig;
     u32 flv, fpreset, fint, fdur, fslot, fset, seen_fill, seen_fpreset, seen_fint, seen_fdur, seen_fslot, seen_farm, seen_fgen, seen_flock, seen_faslot, seen_fclear;   // the FILL page (v1.1): up; preset, intensity %, length, armed; defaults set
-    u32 fill_no, fill_last, pubs, cand_no, fconfirm, fmsg, fmsg_until, fbuf;
+    u32 fill_no, fill_last, pubs, cand_no, fmsg, fmsg_until, fbuf;
     u32 alv, aon, alen, asel, aset, seen_arr, seen_aclear, seen_aonoff, seen_abar, seen_aslot, seen_alen, slots_ver, arefs_seen, asig, aval_sig;   // the arrangement (phase 3.2)
     u32 rlv, rsel, seen_roles, seen_rlane, seen_rrole, roles_ver;
-    u32 fev, fdisc, elane, ecur, seen_fedit, seen_etog, seen_enew, seen_eload, seen_erevert, seen_elane, seen_epos, seen_etime, seen_evel;   // FILL EDIT (phase 5.2): up; lane; cursor (pulses from the bar's start)   // the ROLES page (phase 3.3): up; the lane selected; a role change's count
+    u32 fev, elane, ecur, seen_fedit, seen_etog, seen_enew, seen_eload, seen_erevert, seen_elane, seen_epos, seen_etime, seen_evel;   // FILL EDIT (phase 5.2): up; lane; cursor (pulses from the bar's start)   // the ROLES page (phase 3.3): up; the lane selected; a role change's count
+    u32 q, q_arg, q_until, q_guard, seen_ok, seen_cancel, seen_undo, seen_ehint, shift;   // pack 28: a question (Q_*), its argument, when it lapses, when a dark blue OK counts; answers seen; Shift held
     u8 aslot[16];                                                // bars 1 to 16: 0 no fill, 1 to 4 slot A to D (kept beyond the length)
     u8 aval[16];                                                 // each bar's state (AV_*): the worst over the pattern bars that come under it   // the generator's count, the last template; the candidate's number; a confirm waiting; a message   // fills built, the last template, the free plan buffer, settings built with; probe
     char text[64];                                               // a line of text being made (64: the longest, ARRANGE's bar line, is 62)
@@ -1088,6 +1119,24 @@ static struct {
 
 enum { MSG_MUTE = 4, MSG_SOLO = 5, MSG_LENGTH = 6, MSG_EDIT = 8, MSG_ARR = 9 };   // MSG_ARR: 1 the length is locked while recording, 2 the arrangement refused, 3 disarmed
 enum { MSG_NONE = 0, MSG_STEP_OFF = 1, MSG_LEARNED = 2, MSG_NO_KEY = 3 };
+
+// ---- questions (pack 28): every action that would lose work asks first, one way on every page. The question is the frame's; while it
+// is up the input function routes every knob to it: a dark blue click is OK, an orange click (Shift or not) cancels, a turn cancels
+// and changes nothing, and every other knob click is taken and does nothing, so the gesture that asked can never answer it. It lapses
+// after Q_MS with nothing done. A question asked by a dark blue click (EDIT's RUN, FILL's GENERATE over edits) takes no OK for its
+// first Q_GUARD_MS, so a quick double click cannot confirm it. T2, T3 and Shift + T2 stay the transport. The action is checked again
+// when the OK comes.
+enum { Q_NONE = 0, Q_EDIT = 1, Q_REPLACE = 2, Q_CLEAR = 3, Q_DISCARD = 4, Q_MS = 2000, Q_GUARD_MS = 500 };
+enum { FE_GEN = 1, FE_NEW = 2, FE_LOAD = 3, FE_REVERT = 4 };   // what a Q_DISCARD would do (FE_REVERT: undo every edit)
+static void q_publish(u32 k) { u32 was = op1f_mask(); ask_pub = k; op1f_unmask(was); }
+static void q_end() { st.q = Q_NONE; st.q_arg = 0; q_publish(0); }
+static void q_raise(u32 now_ms, u32 kind, u32 arg, u32 guarded) {
+    st.q = kind; st.q_arg = arg;
+    st.q_until = now_ms + (u32)Q_MS;
+    st.q_guard = guarded ? now_ms + (u32)Q_GUARD_MS : now_ms;
+    st.seen_ok = click_ok; st.seen_cancel = click_cancel;        // answers given before the question never answer it
+    q_publish(kind);
+}
 
 static void say(u32 now_ms, u32 kind, u32 lane, u32 arg) {
     st.msg_kind = kind; st.msg_lane = lane; st.msg_arg = arg;
@@ -1103,11 +1152,11 @@ static void say(u32 now_ms, u32 kind, u32 lane, u32 arg) {
 // builds, so the scheduler sees the whole edit or none of it. The clipboard and the undo copy (512 steps each, 4 bytes a step) live
 // in memory only and are dropped whenever a tape's pattern is loaded or started.
 enum { SC_BAR = 0, SC_LANE = 1, SC_PATTERN = 2, SCOPES = 3, A_COPY = 0, A_PASTE = 1, A_CLEAR = 2, A_UNDO = 3, ACTIONS = 4, CLIP_MOST = LANES * ALL_STEPS };
-enum { EM_COPIED = 1, EM_PASTED = 2, EM_CLEARED = 3, EM_UNDONE = 4, EM_EMPTY = 5, EM_WRONG = 6, EM_NOUNDO = 7 };
+enum { EM_COPIED = 1, EM_PASTED = 2, EM_CLEARED = 3, EM_UNDONE = 4, EM_EMPTY = 5, EM_WRONG = 6, EM_NOUNDO = 7, EM_NOHERE = 8 };
 static const char* const SCOPE_NAME[SCOPES] = { "BAR", "LANE", "PATTERN" };
 static const char* const ACTION_NAME[ACTIONS] = { "COPY", "PASTE", "CLEAR", "UNDO" };
 static Step clip_buf[CLIP_MOST], undo_buf[CLIP_MOST];
-static struct { u32 scope, target, action, armed, clip_scope, clip_src, clip_on, undo_scope, undo_target, undo_kind; } ed;   // clip_scope, undo_scope: scope + 1 (0: none); undo_kind: A_PASTE or A_CLEAR
+static struct { u32 scope, target, action, clip_scope, clip_src, clip_on, undo_scope, undo_target, undo_kind; } ed;   // clip_scope, undo_scope: scope + 1 (0: none); undo_kind: A_PASTE or A_CLEAR
 
 static u32 reg_n(u32 scope) { return scope == (u32)SC_BAR ? (u32)(LANES * STEPS) : scope == (u32)SC_LANE ? (u32)ALL_STEPS : (u32)CLIP_MOST; }
 static u32 reg_targets(u32 scope) { return scope == (u32)SC_BAR ? (u32)BARS_MOST : scope == (u32)SC_LANE ? (u32)LANES : 1u; }
@@ -1120,7 +1169,7 @@ static Step* reg_at(u32 scope, u32 target, u32 k) {
 static void step_copy(Step* d, const Step* s) { d->on = s->on; d->vel = s->vel; d->micro = s->micro; d->cut = s->cut; }
 static void step_empty(Step* d) { d->on = 0; d->vel = VEL_DEFAULT; d->micro = 0; d->cut = 0; }
 static u32 ed_default_target(u32 scope);
-static void ed_reset() { zero(&ed, sizeof ed); }                 // the clipboard, the undo and the page's choices: a tape's pattern was loaded or started
+static void ed_reset() { zero(&ed, sizeof ed); q_end(); }                 // the clipboard, the undo and the page's choices: a tape's pattern was loaded or started
 
 static void pattern_start() {
     ed_reset();
@@ -1224,7 +1273,7 @@ static void ensure_seed(u32 now_ms) {
     if (!st.hseed) st.hseed = 1;
 }
 
-// Humanization, on the groove page: white turns the timing, orange turns the velocity (5 % a detent), an orange click FIXED or LIVE
+// Humanization, on the groove page: white turns the timing, orange turns the velocity (5 % a detent), a white click FIXED or LIVE
 // (the parity of the clicks). The first amount above 0 on a tape with no seed gives it one (kept with the tape from then on).
 static void take_hum(u32 now_ms) {
     int dt = (int)(turn_htime - st.seen_htime); st.seen_htime += (u32)dt;
@@ -1239,7 +1288,7 @@ static void take_hum(u32 now_ms) {
     if (st.htime || st.hvel) ensure_seed(now_ms);
 }
 
-// The STEP FX page (phase 7.1): Shift + orange click opens and closes it (the parity of the clicks); on it the white knob sets the
+// The STEP FX page (phase 7.1): Shift + orange click opens it, an orange click (Shift or not) closes it (the parity of the clicks); on it the white knob sets the
 // selected step's probability, 5 % a detent (lane, step and bar are the grid's own selection, changed by the page's other knobs).
 // Only a step that is on has one: an off step says so. A change rebuilds the schedule like any edit (no restart).
 static void take_fx(u32 now_ms) {
@@ -1257,9 +1306,9 @@ static void take_fx(u32 now_ms) {
     }
 }
 
-// ---- the EDIT page (phase 7.4): a white click opens and closes it (the parity of the clicks); dark blue turns the scope, tan the target
-// (bar or lane), white the action; an orange click runs it. COPY runs at once; PASTE, CLEAR and UNDO ask first: the first orange click
-// arms them, a second one runs them, and any turn or the white click cancels.
+// ---- the EDIT page (phase 7.4): a white click opens it, an orange click (Shift or not) closes it (the parity of the clicks); dark blue turns
+// the scope, tan the target (bar or lane), white the action; a dark blue click runs it (pack 28). COPY runs at once; PASTE, CLEAR and
+// UNDO ask first (the questions above).
 static u32 ed_default_target(u32 scope) { return scope == (u32)SC_BAR ? st.ebar : scope == (u32)SC_LANE ? st.lane : 0u; }
 
 static void ed_say(u32 now_ms, u32 what, u32 scope, u32 target) { say(now_ms, MSG_EDIT, what, scope * 16u + target); }
@@ -1269,15 +1318,20 @@ static void ed_run(u32 now_ms) {
     if (a == (u32)A_COPY) {
         u32 on = 0;
         for (u32 k = 0; k < n; ++k) { step_copy(&clip_buf[k], reg_at(sc, tg, k)); on += clip_buf[k].on; }
-        ed.clip_scope = sc + 1u; ed.clip_src = tg; ed.clip_on = on; ed.armed = 0;
+        ed.clip_scope = sc + 1u; ed.clip_src = tg; ed.clip_on = on;
         ed_say(now_ms, EM_COPIED, sc, tg);
         return;
     }
-    if (a == (u32)A_PASTE && !ed.clip_scope) { ed.armed = 0; ed_say(now_ms, EM_EMPTY, sc, tg); return; }
-    if (a == (u32)A_PASTE && ed.clip_scope != sc + 1u) { ed.armed = 0; ed_say(now_ms, EM_WRONG, sc, tg); return; }   // only a clipboard of the same scope fits
-    if (a == (u32)A_UNDO && !ed.undo_scope) { ed.armed = 0; ed_say(now_ms, EM_NOUNDO, sc, tg); return; }
-    if (!ed.armed) { ed.armed = 1; return; }                     // destructive: the next orange click confirms
-    ed.armed = 0;
+    if (a == (u32)A_PASTE && !ed.clip_scope) { ed_say(now_ms, EM_EMPTY, sc, tg); return; }
+    if (a == (u32)A_PASTE && ed.clip_scope != sc + 1u) { ed_say(now_ms, EM_WRONG, sc, tg); return; }   // only a clipboard of the same scope fits
+    if (a == (u32)A_UNDO && !ed.undo_scope) { ed_say(now_ms, EM_NOUNDO, sc, tg); return; }
+    q_raise(now_ms, Q_EDIT, a, 1);                               // destructive: asks first (a dark blue click asked: the guard)
+}
+// PASTE, CLEAR or UNDO, once its question had its OK: checked again, as nothing is assumed of the time between.
+static void ed_do(u32 now_ms, u32 a) {
+    u32 sc = ed.scope, tg = ed.target, n = reg_n(sc);
+    if (a == (u32)A_PASTE && ed.clip_scope != sc + 1u) return;
+    if (a == (u32)A_UNDO && !ed.undo_scope) { ed_say(now_ms, EM_NOUNDO, sc, tg); return; }
     if (a == (u32)A_UNDO) {
         u32 us = ed.undo_scope - 1u, ut = ed.undo_target, un = reg_n(us);
         for (u32 k = 0; k < un; ++k) step_copy(reg_at(us, ut, k), &undo_buf[k]);
@@ -1302,21 +1356,30 @@ static void take_edit(u32 now_ms) {
     u32 ce = click_eexec, nx = ce - st.seen_eexec;
     st.seen_eexec = ce;
     if ((n & 1u) && !st.view && !st.fxv && !st.flv) {
-        st.edv ^= 1u; ed.armed = 0;
+        st.edv ^= 1u;
         if (st.edv) ed.target = ed_default_target(ed.scope);
         u32 was = op1f_mask(); learn_wait = 0; op1f_unmask(was);
         return;                                                  // the frame that opens or closes the page does nothing else
     }
-    if (!st.edv) return;
-    if (dsc || dtg || dac) ed.armed = 0;                         // any turn cancels a confirmation
+    if (!st.edv || st.q) return;                                 // a question has the knobs (they never reach here while one is up)
     if (dsc) { u32 v = (u32)clampi((int)ed.scope + dsc, 0, SCOPES - 1); if (v != ed.scope) { ed.scope = v; ed.target = ed_default_target(v); } }
     if (dtg) ed.target = (u32)clampi((int)ed.target + dtg, 0, (int)reg_targets(ed.scope) - 1);
     if (dac) ed.action = (u32)clampi((int)ed.action + dac, 0, ACTIONS - 1);
     if (ed.target >= reg_targets(ed.scope)) ed.target = 0;
-    for (u32 i = 0; i < nx; ++i) ed_run(now_ms);                 // each orange click: run, or arm and then confirm
+    if (nx) ed_run(now_ms);                                      // a dark blue click: COPY, or the question of PASTE, CLEAR, UNDO
 }
 
-// The groove page: Shift + white click opens and closes it (the parity of the clicks); its turns change the preset and the intensity.
+// Shift + T3 (pack 28): undo the last paste or clear, on the grid and the EDIT page (FILL EDIT's undoes its edits; the other pages
+// have none and say so). It asks first like EDIT's UNDO: POCKET has no redo.
+static void take_undo(u32 now_ms) {
+    u32 c = click_undo, n = c - st.seen_undo; st.seen_undo = c;
+    if (!n || st.q) return;
+    if (st.view || st.fxv || st.flv) { ed_say(now_ms, EM_NOHERE, 0, 0); return; }
+    if (!ed.undo_scope) { ed_say(now_ms, EM_NOUNDO, 0, 0); return; }
+    q_raise(now_ms, Q_EDIT, A_UNDO, 0);
+}
+
+// The groove page: Shift + white click opens it, an orange click (Shift or not) closes it (the parity of the clicks); its turns change the preset and the intensity.
 // Choosing a preset while the intensity is 0 % sets it to 100 %. A change rebuilds the schedule like any edit (no restart).
 static void take_groove(u32 now_ms) {
     (void)now_ms;
@@ -1757,7 +1820,7 @@ static u32 fill_feel_sig() {
 static u32 fill_aud() { u32 a = 0; for (u32 l = 0; l < (u32)LANES; ++l) if (lanes[l].note1 && lane_plays(lanes, l)) a |= 1u << l; return a; }
 static void rec_copy(FillRec* d, const FillRec* x) { const u8* a = (const u8*)x; u8* b = (u8*)d; for (u32 i = 0; i < (u32)sizeof(FillRec); ++i) b[i] = a[i]; }
 static void rec_clear(FillRec* d) { zero(d, sizeof *d); }
-enum { FM_NONE = 0, FM_LOCKED, FM_CLEARED, FM_NOCAND, FM_EMPTY, FM_TAPE, FM_DENSE, FM_NOTHING, FM_ARRON, FM_FROZEN, FM_INUSE, FM_ARRBAD, FM_STALE, FM_NOLEN, FM_FULL, FM_NOKEY, FM_TAKEN, FM_KEYCHG, FM_REVERTED, FM_LOADED };   // FM_NOLEN: the family has no phrase of that length   // FM_STALE: a ! record is not auditioned (phase 3.3)
+enum { FM_NONE = 0, FM_LOCKED, FM_CLEARED, FM_NOCAND, FM_EMPTY, FM_TAPE, FM_DENSE, FM_NOTHING, FM_ARRON, FM_FROZEN, FM_INUSE, FM_ARRBAD, FM_STALE, FM_NOLEN, FM_FULL, FM_NOKEY, FM_TAKEN, FM_KEYCHG, FM_REVERTED, FM_LOADED, FM_BACKHINT };   // FM_NOLEN: the family has no phrase of that length   // FM_STALE: a ! record is not auditioned (phase 3.3)
 static void fill_say(u32 now_ms, u32 m) { st.fmsg = m; st.fmsg_until = now_ms + (u32)MSG_MS; }
 // GENERATE: the approved engine (fill_generate), run once, its plan resolved into the candidate record. The only place a fill is made.
 static void fill_make_candidate(u32 now_ms) {
@@ -1816,8 +1879,9 @@ static void fill_request(const FillRec* src, u32 srcid, u32 now_ms) {
 // The FILL page (phase 3.1). Turns: dark blue the preset, tan the intensity, white the slot (A to D), orange the length; they only
 // set what the next GENERATE makes (a candidate or a slot never changes with them) and cancel a confirmation waiting. Clicks: dark
 // blue GENERATE (a new candidate), tan AUDITION (the candidate, again and again: the same strokes), white LOCK (into the slot; a
-// full slot asks first: white click again), Shift + tan the slot's audition, Shift + white CLEAR (asks first: Shift + white again).
-enum { FC_NONE = 0, FC_REPLACE = 1, FC_CLEAR = 2, FC_DISCARD = 3 };   // FC_DISCARD: unsaved edits would go (phase 5.2)
+// full slot asks first), Shift + tan the slot's audition. CLEAR is FILL EDIT's Shift + orange (asks first). Questions: see q_raise.
+static void fill_lock_now(u32 now_ms) { rec_copy(&fill_slot[st.fslot], &fill_cand); rec_copy(&fill_orig, &fill_cand); ++st.slots_ver; fill_say(now_ms, FM_LOCKED); }
+static void fill_clear_now(u32 now_ms) { rec_clear(&fill_slot[st.fslot]); ++st.slots_ver; fill_say(now_ms, FM_CLEARED); }
 static u32 fill_validity(const FillRec* r, u32 pb);
 static u32 av_bad(u32 v);
 static u32 rec_playable(const FillRec* r) { return !av_bad(fill_validity(r, r->pbar < st.bars ? r->pbar : 0u)); }   // not ! (a key or a structural role changed)
@@ -1825,7 +1889,7 @@ static void take_fill(u32 now_ms) {
     if (!st.fset) { st.fset = 1; st.fpreset = FILL_PRESET_DEF; st.fint = FILL_INT_DEF; st.fdur = FILL_DUR_DEF; st.fslot = 0; }
     u32 ck = click_fill, n = ck - st.seen_fill;
     st.seen_fill = ck;
-    if ((n & 1u) && !st.view && !st.fxv && !st.edv) { st.flv ^= 1u; st.fconfirm = FC_NONE; u32 was = op1f_mask(); learn_wait = 0; op1f_unmask(was); }
+    if ((n & 1u) && !st.view && !st.fxv && !st.edv) { st.flv ^= 1u; u32 was = op1f_mask(); learn_wait = 0; op1f_unmask(was); }
     int dp = (int)(turn_fpreset - st.seen_fpreset); st.seen_fpreset += (u32)dp;
     int di = (int)(turn_fint - st.seen_fint); st.seen_fint += (u32)di;
     int dd = (int)(turn_fdur - st.seen_fdur); st.seen_fdur += (u32)dd;
@@ -1835,27 +1899,25 @@ static void take_fill(u32 now_ms) {
     u32 cl = click_flock, nl = cl - st.seen_flock; st.seen_flock = cl;
     u32 cs = click_faslot, ns = cs - st.seen_faslot; st.seen_faslot = cs;
     u32 cc = click_fclear, nc = cc - st.seen_fclear; st.seen_fclear = cc;
-    if (!st.flv) return;                                         // turns and clicks only count on the page
-    if (dp || di || dd || ds) st.fconfirm = FC_NONE;             // any turn cancels a confirmation
+    if (!st.flv || st.q) return;                                 // turns and clicks only count on the page, and not under a question
     if (dp) st.fpreset = (u32)clampi((int)st.fpreset + dp, 0, FILL_PRESETS - 1);
     if (di) st.fint = (u32)clampi((int)st.fint + di * FILL_INT_STEP, 0, 100);
     if (dd) st.fdur = (u32)clampi((int)st.fdur + dd, 0, FILL_DURS - 1);
     if (ds) st.fslot = (u32)clampi((int)st.fslot + ds, 0, FILL_SLOTS - 1);
-    if (ng) { if (cand_unsaved() && !(st.fconfirm == (u32)FC_DISCARD && st.fdisc == 1u)) { st.fconfirm = FC_DISCARD; st.fdisc = 1u; } else { st.fconfirm = FC_NONE; fill_make_candidate(now_ms); } }   // each click a new candidate (unsaved edits: asks first)
-    if (na) { st.fconfirm = FC_NONE; if (!fill_cand.on) fill_say(now_ms, FM_NOCAND); else if (!rec_playable(&fill_cand)) fill_say(now_ms, FM_STALE); else fill_request(&fill_cand, 0, now_ms); }
-    if (ns) { st.fconfirm = FC_NONE; const FillRec* r = &fill_slot[st.fslot]; if (!r->on) fill_say(now_ms, FM_EMPTY); else if (!rec_playable(r)) fill_say(now_ms, FM_STALE); else fill_request(r, st.fslot + 1u, now_ms); }
-    for (u32 k = 0; k < nl; ++k) {                               // LOCK: a byte copy of the candidate, nothing made again
-        if (!fill_cand.on) { fill_say(now_ms, FM_NOCAND); st.fconfirm = FC_NONE; break; }
-        if (arr_frozen()) { fill_say(now_ms, FM_FROZEN); st.fconfirm = FC_NONE; break; }   // the tape is armed or recording: the slots stay
-        if (fill_slot[st.fslot].on && st.fconfirm != (u32)FC_REPLACE) { st.fconfirm = FC_REPLACE; continue; }   // asks first (and says how many bars use it)
-        rec_copy(&fill_slot[st.fslot], &fill_cand); rec_copy(&fill_orig, &fill_cand); st.fconfirm = FC_NONE; ++st.slots_ver; fill_say(now_ms, FM_LOCKED);
+    if (ng) { if (cand_unsaved()) { q_raise(now_ms, Q_DISCARD, FE_GEN, 1); return; } fill_make_candidate(now_ms); }   // a new candidate (unsaved edits: asks first)
+    if (na) { if (!fill_cand.on) fill_say(now_ms, FM_NOCAND); else if (!rec_playable(&fill_cand)) fill_say(now_ms, FM_STALE); else fill_request(&fill_cand, 0, now_ms); }
+    if (ns) { const FillRec* r = &fill_slot[st.fslot]; if (!r->on) fill_say(now_ms, FM_EMPTY); else if (!rec_playable(r)) fill_say(now_ms, FM_STALE); else fill_request(r, st.fslot + 1u, now_ms); }
+    if (nl) {                                                    // LOCK: a byte copy of the candidate, nothing made again; a full slot asks first
+        if (!fill_cand.on) fill_say(now_ms, FM_NOCAND);
+        else if (arr_frozen()) fill_say(now_ms, FM_FROZEN);      // the tape is armed or recording: the slots stay
+        else if (fill_slot[st.fslot].on) { q_raise(now_ms, Q_REPLACE, st.fslot, 0); return; }
+        else fill_lock_now(now_ms);
     }
-    for (u32 k = 0; k < nc; ++k) {
-        if (!fill_slot[st.fslot].on) { fill_say(now_ms, FM_EMPTY); st.fconfirm = FC_NONE; break; }
-        if (arr_frozen()) { fill_say(now_ms, FM_FROZEN); st.fconfirm = FC_NONE; break; }
-        if (arr_refs(st.fslot + 1u)) { fill_say(now_ms, FM_INUSE); st.fconfirm = FC_NONE; break; }   // in the arrangement: take it out of its bars first
-        if (st.fconfirm != (u32)FC_CLEAR) { st.fconfirm = FC_CLEAR; continue; }
-        rec_clear(&fill_slot[st.fslot]); st.fconfirm = FC_NONE; ++st.slots_ver; fill_say(now_ms, FM_CLEARED);
+    if (nc) {                                                    // CLEAR (FILL EDIT's Shift + orange): asks first
+        if (!fill_slot[st.fslot].on) fill_say(now_ms, FM_EMPTY);
+        else if (arr_frozen()) fill_say(now_ms, FM_FROZEN);
+        else if (arr_refs(st.fslot + 1u)) fill_say(now_ms, FM_INUSE);   // in the arrangement: take it out of its bars first
+        else q_raise(now_ms, Q_CLEAR, st.fslot, 0);
     }
 }
 
@@ -1959,7 +2021,7 @@ static void fe_new_empty() {                                      // a fill made
     r->id = ++st.cand_no;
     rec_copy(&fill_orig, r);
 }
-enum { FE_GEN = 1, FE_NEW = 2, FE_LOAD = 3, FE_REVERT = 4 };
+static void fe_do(u32 now_ms, u32 act);
 static void take_fedit(u32 now_ms) {
     u32 ck = click_fedit, n = ck - st.seen_fedit; st.seen_fedit = ck;
     int dl = (int)(turn_elane - st.seen_elane); st.seen_elane += (u32)dl;
@@ -1970,10 +2032,11 @@ static void take_fedit(u32 now_ms) {
     c = click_enew; u32 nn = c - st.seen_enew; st.seen_enew = c;
     c = click_eload; u32 nl = c - st.seen_eload; st.seen_eload = c;
     c = click_erevert; u32 nr = c - st.seen_erevert; st.seen_erevert = c;
-    if ((n & 1u) && st.flv && !st.alv && !st.rlv) { st.fev ^= 1u; if (st.fconfirm == (u32)FC_DISCARD) st.fconfirm = FC_NONE; if (st.fev) { st.elane = st.lane; st.ecur = (u32)fe_lo(); st.ecur = (u32)fe_stop((int)st.ecur, 0); } }
+    c = click_ehint; u32 nh = c - st.seen_ehint; st.seen_ehint = c;
+    if ((n & 1u) && st.flv && !st.alv && !st.rlv) { st.fev ^= 1u; if (st.fev) { st.elane = st.lane; st.ecur = (u32)fe_lo(); st.ecur = (u32)fe_stop((int)st.ecur, 0); } }
     if (!st.flv) st.fev = 0;
-    if (!st.fev) return;
-    if (dl || dp || dt || dv) st.fconfirm = FC_NONE;             // any turn cancels a question
+    if (!st.fev || st.q) return;
+    if (nh) fill_say(now_ms, FM_BACKHINT);                       // Shift + white: the gesture that came here; going back is the orange click
     if (dl) { st.elane = (u32)clampi((int)st.elane + dl, 0, LANES - 1); st.ecur = (u32)fe_stop((int)st.ecur, 0); }
     for (int k = 0; k < (dp < 0 ? -dp : dp); ++k) st.ecur = (u32)fe_stop((int)st.ecur, dp);
     if (dt) fe_move(dt, now_ms);
@@ -1984,12 +2047,34 @@ static void take_fedit(u32 now_ms) {
     if (arr_frozen()) { fill_say(now_ms, FM_FROZEN); return; }
     if (act == (u32)FE_LOAD && !fill_slot[st.fslot].on) { fill_say(now_ms, FM_EMPTY); return; }
     if (act == (u32)FE_REVERT && !cand_unsaved()) return;
-    if (cand_unsaved() && !(st.fconfirm == (u32)FC_DISCARD && st.fdisc == act)) { st.fconfirm = FC_DISCARD; st.fdisc = act; return; }   // edits would go: asks first
-    st.fconfirm = FC_NONE;
+    if (cand_unsaved()) { q_raise(now_ms, Q_DISCARD, act, 0); return; }   // edits would go: asks first
+    fe_do(now_ms, act);
+}
+// A new empty fill, a slot loaded, or every edit undone: at once, or after the question's OK (checked again then).
+static void fe_do(u32 now_ms, u32 act) {
+    if (arr_frozen()) { fill_say(now_ms, FM_FROZEN); return; }
+    if (act == (u32)FE_LOAD && !fill_slot[st.fslot].on) { fill_say(now_ms, FM_EMPTY); return; }
     if (act == (u32)FE_NEW) fe_new_empty();
     else if (act == (u32)FE_LOAD) { rec_copy(&fill_cand, &fill_slot[st.fslot]); rec_copy(&fill_orig, &fill_cand); fill_say(now_ms, FM_LOADED); }
     else { rec_copy(&fill_cand, &fill_orig); fill_say(now_ms, FM_REVERTED); }
     st.ecur = (u32)fe_stop(fe_lo(), 0);
+}
+
+// The question's answers, before anything of the page acts: a lapsed question does nothing, a cancel wins over an OK in the same
+// frame, and an OK inside the guard is taken and does nothing.
+static void take_ask(u32 now_ms) {
+    u32 c = click_ok, nok = c - st.seen_ok; st.seen_ok = c;
+    c = click_cancel; u32 ncan = c - st.seen_cancel; st.seen_cancel = c;
+    if (!st.q) return;
+    if ((int)(now_ms - st.q_until) >= 0) { q_end(); return; }    // lapsed: nothing done
+    if (ncan) { q_end(); return; }
+    if (!nok || (int)(now_ms - st.q_guard) < 0) return;          // no OK yet, or too soon after the dark blue click that asked
+    u32 k = st.q, a = st.q_arg;
+    q_end();
+    if (k == (u32)Q_EDIT) ed_do(now_ms, a);
+    else if (k == (u32)Q_REPLACE) { if (st.fslot != a) return; if (!fill_cand.on) fill_say(now_ms, FM_NOCAND); else if (arr_frozen()) fill_say(now_ms, FM_FROZEN); else fill_lock_now(now_ms); }
+    else if (k == (u32)Q_CLEAR) { if (st.fslot != a) return; if (!fill_slot[st.fslot].on) fill_say(now_ms, FM_EMPTY); else if (arr_frozen()) fill_say(now_ms, FM_FROZEN); else if (arr_refs(st.fslot + 1u)) fill_say(now_ms, FM_INUSE); else fill_clear_now(now_ms); }
+    else if (k == (u32)Q_DISCARD) { if (a == (u32)FE_GEN) fill_make_candidate(now_ms); else fe_do(now_ms, a); }
 }
 
 // ---- the arrangement (phase 3.2): validity, the ARRANGE page, the snapshot for tick
@@ -2377,7 +2462,7 @@ static u32 ext_ok(const u8* b, int n, u32* rev) {
 // No request, candidate or confirmation of the tape before: nothing of it reaches the next (the tape change stopped POCKET).
 static void ext_forget_session() {
     rec_clear(&fill_cand);
-    st.fconfirm = FC_NONE; st.fmsg = FM_NONE;
+    q_end(); st.fmsg = FM_NONE;
     u32 was = op1f_mask();
     fill_seen_req = fill_req;
     op1f_unmask(was);
@@ -2603,7 +2688,7 @@ static struct {
     u32 bank, bank_on, conf, set_ok, prev_id, prev_conf, amb_id;   // the bound bank; the one left last; the one in doubt
     u32 tg_on, tg_id, tg_flags, tg_aux, tg_fail, tg_next;       // an id being minted
     u32 job_src, job_dst, job_ph, job_fail, job_next, job_split, job_had;
-    u32 split_seen, split_ms;
+    u32 split_seen, split_ms, split_ok_seen, split_can_seen;
     u32 binds, confirms, clones, locks;
 } tp;
 
@@ -2659,6 +2744,7 @@ static void enter_ready() {
     st.seen_htime = turn_htime; st.seen_hvel = turn_hvel; st.seen_hmode = click_hmode;
     st.seen_fx = click_fx; st.seen_prob = turn_prob;
     st.seen_edit = click_edit; st.seen_escope = turn_escope; st.seen_etarget = turn_etarget; st.seen_eact = turn_eact; st.seen_eexec = click_eexec;
+    st.seen_undo = click_undo;
     learn_wait = 0;
     tape_lock_pub = 0;
     persist_ready = 1;
@@ -2667,7 +2753,7 @@ static void enter_ready() {
 static void tape_lock_set(u32 why, u32 id) {
     tape_quiesce();
     tp.st = TS_LOCK; tp.why = why; tp.amb_id = id;
-    tp.split_seen = split_clicks; tp.split_ms = 0;
+    tp.split_seen = split_clicks; tp.split_ms = 0; tp.split_ok_seen = split_ok; tp.split_can_seen = split_cancel;
     ++tp.locks;
     u32 was = op1f_mask();
     tape_lock_pub = why;
@@ -3003,14 +3089,17 @@ static void tape_step(const Op1fFrame* now) {
         if (ps.ready) tp.st = TS_FLUSH;
         else { bank_unbind(); tp.st = TS_READ; }
     }
-    if (tp.st == (u32)TS_LOCK) {                                 // Shift + tan click twice (within 2 seconds): this tape's own copy
-        u32 sc = split_clicks, n = sc - tp.split_seen;
-        tp.split_seen = sc;
-        if (n && (tp.why == (u32)TL_AMBIG || tp.why == (u32)TL_JOB) && tp.amb_id && L.loaded && !L.bad) {
-            if (n >= 2u || (tp.split_ms && (int)(now->ms - tp.split_ms) < (int)SPLIT_MS)) { tp.split_ms = 0; job_start(tp.amb_id, 1); persist_log("split: this tape gets its own copy"); }
-            else tp.split_ms = now->ms ? now->ms : 1u;
-        }
-    }
+    if (tp.st == (u32)TS_LOCK) {                                 // Shift + tan click asks; a dark blue click within 2 seconds: this tape's own copy (pack 29)
+        u32 sc = split_clicks, n = sc - tp.split_seen; tp.split_seen = sc;
+        u32 oc = split_ok, nok = oc - tp.split_ok_seen; tp.split_ok_seen = oc;
+        u32 cc = split_cancel, ncan = cc - tp.split_can_seen; tp.split_can_seen = cc;
+        u32 can = ((tp.why == (u32)TL_AMBIG || tp.why == (u32)TL_JOB) && tp.amb_id && L.loaded && !L.bad) ? 1u : 0u;
+        if (tp.split_ms && (int)(now->ms - tp.split_ms) >= (int)SPLIT_MS) tp.split_ms = 0;   // lapsed: nothing done
+        if (ncan || !can) tp.split_ms = 0;
+        else if (nok && tp.split_ms) { tp.split_ms = 0; job_start(tp.amb_id, 1); persist_log("split: this tape gets its own copy"); }
+        else if (n && !tp.split_ms) tp.split_ms = now->ms ? now->ms : 1u;   // asks; Shift + tan again never answers
+    } else tp.split_ms = 0;
+    { u32 was = op1f_mask(); split_ask_pub = (tp.st == (u32)TS_LOCK && tp.split_ms) ? 1u : 0u; op1f_unmask(was); }
     if (tp.st == (u32)TS_FLUSH) {
         if (tp.change) { tp.kind = tp.kind == (u32)CH_LOST ? (u32)CH_LOST : tp.change; tp.change = CH_NONE; }
         if (bank_flush(now)) { bank_unbind(); tp.st = TS_READ; tp.reads = 0; }
@@ -3114,8 +3203,9 @@ static void paint_tape_panel(void* c) {
         else if (tp.st == (u32)TS_FLUSH) { a = "SAVING THE PATTERN OF THE LAST TAPE"; b = "LEAVE THE DISK MODE IF IT IS ON"; }
         else if (tp.st == (u32)TS_JOB) { a = "COPYING THE PATTERN"; b = "FOR A COPY OF ITS OWN"; }
         else if (tp.st == (u32)TS_LOCK) {
-            if (tp.why == (u32)TL_AMBIG) { a = "ID LOCK: THE PATTERN OF THIS TAPE IS IN DOUBT"; b = "SHIFT + TAN CLICK TWICE: GIVE IT ITS OWN COPY"; }
-            else if (tp.why == (u32)TL_JOB) { a = "ID LOCK: THE COPY FAILED"; b = "SHIFT + TAN CLICK TWICE: TRY AGAIN"; }
+            if (tp.split_ms) { a = tp.why == (u32)TL_JOB ? "TRY THE COPY AGAIN?" : "GIVE THIS TAPE ITS OWN COPY?"; b = "DARK BLUE CLICK: OK   ORANGE CLICK: CANCEL"; }
+            else if (tp.why == (u32)TL_AMBIG) { a = "ID LOCK: THE PATTERN OF THIS TAPE IS IN DOUBT"; b = "SHIFT + TAN CLICK: GIVE IT ITS OWN COPY (ASKS)"; }
+            else if (tp.why == (u32)TL_JOB) { a = "ID LOCK: THE COPY FAILED"; b = "SHIFT + TAN CLICK: TRY AGAIN (ASKS)"; }
             else if (tp.why == (u32)TL_LEDGER) { a = "ID LOCK: THE TAPE LIST CANNOT BE USED"; b = "NOTHING IS WRITTEN FOR THIS TAPE"; }
             else { a = "ID LOCK: THE POCKET ID OF THE TAPE IS UNREADABLE"; b = "NOTHING IS WRITTEN FOR THIS TAPE"; }
         }
@@ -3128,17 +3218,28 @@ static void paint_tape_panel(void* c) {
 }
 
 // ---- the parts every page shares: the encoder strip (a swatch and its label, the value under it at scale 2), a context line, and the foot line
+static u32 q_painting;                                           // pack 28: the question's own strip is being painted (the page's is hidden under a question)
 static void enc_label(void* c, u32 k, const char* label) {
+    if (st.q && !q_painting) return;
     int x = 4 + (int)k * 120;
     op1f_paint_box(c, x, ENC_Y + 1, 8, 8, SWATCH[k]);
     op1f_paint_text(c, x + 13, ENC_Y + 2, label, DIM, 1);
 }
-static void enc_value(void* c, u32 k, const char* v, unsigned col) { op1f_paint_text(c, 4 + (int)k * 120, VAL_Y, v, col, 2); }
-static void enc_tag(void* c, u32 k, int dx, const char* t) { op1f_paint_text(c, 4 + (int)k * 120 + dx, ENC_Y + 2, t, HELP_SHIFT, 1); }   // a Shift value, only while it is not the default
+static void enc_value(void* c, u32 k, const char* v, unsigned col) { if (st.q && !q_painting) return; op1f_paint_text(c, 4 + (int)k * 120, VAL_Y, v, col, 2); }
+static void enc_tag(void* c, u32 k, int dx, const char* t) { if (st.q && !q_painting) return; op1f_paint_text(c, 4 + (int)k * 120 + dx, ENC_Y + 2, t, HELP_SHIFT, 1); }   // a Shift value, only while it is not the default
 static void foot(void* c, const char* back) {                      // how to leave the page, and the way to Help
+    if (st.q && !q_painting) return;
     op1f_paint_text(c, 4, LEG_Y, back, DIM, 1);
     op1f_paint_text(c, 476 - text_w("HOLD HELP", 1), LEG_Y, "HOLD HELP", FAINT, 1);
 }
+// The foot line, and while Shift is held what Shift does on this page instead (pack 28, as VELOCITY), in the Shift colour.
+static void foot_sh(void* c, const char* plain, const char* shifted) {
+    if (st.q && !q_painting) return;
+    if (!st.shift) { foot(c, plain); return; }
+    op1f_paint_text(c, 4, LEG_Y, shifted, HELP_SHIFT, 1);
+    op1f_paint_text(c, 476 - text_w("HOLD HELP", 1), LEG_Y, "HOLD HELP", FAINT, 1);
+}
+static const char* const SH_NONE = "SHIFT: ORANGE CLICK BACK   T2 ARMS THE TAPE";
 
 // The groove page: a map of what the groove does to each role on each step (a tick moved by the timing, 1 pixel a pulse, its height the
 // velocity factor) over a mark on the grid, then the four encoders. Painted from the same rules the schedule uses.
@@ -3177,14 +3278,14 @@ static void paint_groove(void* c) {
             op1f_paint_box(c, tx0, y + GMAP_H - 3 - h, 3, h, dt > 0 ? ORANGE : dt < 0 ? SWATCH[0] : INK);
         }
     }
-    if (st.htime || st.hvel) op1f_paint_text(c, 4, CTX_Y, live ? "LIVE: NEW EVERY LOOP" : "FIXED: THE SAME EVERY LOOP", live ? ORANGE : DIM, 1);
+    if (!st.q && (st.htime || st.hvel)) op1f_paint_text(c, 4, CTX_Y, live ? "LIVE: NEW EVERY LOOP" : "FIXED: THE SAME EVERY LOOP", live ? ORANGE : DIM, 1);
     static const char* const GL[4] = { "PRESET", "INTENSITY", "TIMING", "VELOCITY" };
     for (u32 k = 0; k < 4u; ++k) enc_label(c, k, GL[k]);
     enc_value(c, 0, G_NAME[st.gpreset < (u32)G_PRESETS ? st.gpreset : 0u], INK);
     { u32 a = put_number(tx, 0, st.gint); put(tx, a, "%"); enc_value(c, 1, tx, st.gpreset ? INK : FAINT); }
     { u32 a = put_number(tx, 0, st.htime); put(tx, a, "%"); enc_value(c, 2, tx, st.htime ? INK : FAINT); }
     { u32 a = put_number(tx, 0, st.hvel); put(tx, a, "%"); enc_value(c, 3, tx, st.hvel ? INK : FAINT); }
-    foot(c, "SHIFT + WHITE CLICK: BACK");
+    foot_sh(c, "ORANGE CLICK: BACK   WHITE CLICK: FIXED/LIVE", SH_NONE);
 }
 
 enum { FX_Y = 44, FX_H = 92 };
@@ -3210,7 +3311,7 @@ static void paint_fx(void* c) {
         if (s16 == st.step) frame_box(c, x - 2, FX_Y - 2, CELL_W + 4, FX_H + 4, 2, INK);
         { put_number(tx, 0, s16 + 1u); op1f_paint_text(c, x + (s16 < 9u ? 7 : 4), FX_Y + FX_H + 6, tx, s16 == st.step ? INK : FAINT, 1); }
     }
-    if (!sp->on) op1f_paint_text(c, 4, CTX_Y, "STEP IS OFF", FAINT, 1);
+    if (!sp->on && !st.q) op1f_paint_text(c, 4, CTX_Y, "STEP IS OFF", FAINT, 1);
     static const char* const FL[3] = { "LANE", "STEP", "PROBABILITY" };
     for (u32 k = 0; k < 3u; ++k) enc_label(c, k, FL[k]);
     enc_value(c, 0, lane_label(st.lane & 7u), INK);
@@ -3218,7 +3319,7 @@ static void paint_fx(void* c) {
     if (st.bars > 1u) { u32 a = put(tx, 0, "BAR "); a = put_number(tx, a, st.ebar + 1u); a = put(tx, a, "/"); put_number(tx, a, st.bars); enc_tag(c, 1, 44, tx); }
     if (sp->on) { u32 a = put_number(tx, 0, prob); put(tx, a, "%"); enc_value(c, 2, tx, prob < 100u ? ORANGE : INK); }
     else enc_value(c, 2, "--", FAINT);
-    foot(c, "SHIFT + ORANGE CLICK: BACK");
+    foot_sh(c, "ORANGE CLICK: BACK", "SHIFT: ORANGE CLICK BACK   TAN TURN THE BAR   T2 ARMS THE TAPE");
 }
 
 enum { EM_X = 76, EM_Y = 38, EM_ROW = 11, EM_CELL = 6, EM_BAR = 100 };   // the pattern map of the EDIT page: a step 6 x 9 pixels, a bar 100 wide
@@ -3252,20 +3353,12 @@ static void paint_edit(void* c) {
         }
     }
     {   // the target
-        unsigned col = ed.armed ? ORANGE : INK;
+        unsigned col = st.q == (u32)Q_EDIT ? ORANGE : INK;
         if (sc == (u32)SC_BAR) frame_box(c, EM_X + (int)tg * EM_BAR - 2, EM_Y - 2, EM_CELL * STEPS + 3, EM_ROW * LANES + 3, 2, col);
         else if (sc == (u32)SC_LANE) frame_box(c, EM_X - 2, EM_Y + (int)tg * EM_ROW - 2, EM_BAR * BARS_MOST - 4 + 3, EM_ROW + 3, 2, col);
         else frame_box(c, EM_X - 2, EM_Y - 2, EM_BAR * BARS_MOST - 4 + 3, EM_ROW * LANES + 3, 2, col);
     }
-    if (ed.armed) {   // what the next orange click will do
-        u32 a = 0;
-        a = put(tx, a, act == (u32)A_PASTE ? "PASTE THE CLIPBOARD INTO " : act == (u32)A_CLEAR ? "CLEAR " : "UNDO ");
-        if (act == (u32)A_UNDO) { a = put(tx, a, SCOPE_NAME[ed.undo_scope ? ed.undo_scope - 1u : 0u]); if (ed.undo_scope - 1u != (u32)SC_PATTERN) { a = put(tx, a, " "); a = put_number(tx, a, ed.undo_target + 1u); } }
-        else { a = put(tx, a, SCOPE_NAME[sc]); if (sc != (u32)SC_PATTERN) { a = put(tx, a, " "); a = put_number(tx, a, tg + 1u); } }
-        put(tx, a, "?");
-        op1f_paint_text(c, 4, 134, tx, ORANGE, 1);
-        op1f_paint_text(c, 4, 146, "ORANGE CLICK: CONFIRM   ANY TURN: CANCEL", ORANGE, 1);
-    } else {          // the clipboard and the undo, once there is one
+    {                 // the clipboard and the undo, once there is one (a question is in the strip below)
         if (ed.clip_scope) {
             u32 a = put(tx, 0, "CLIPBOARD: ");
             a = put(tx, a, SCOPE_NAME[ed.clip_scope - 1u]);
@@ -3280,17 +3373,16 @@ static void paint_edit(void* c) {
             if (ed.undo_scope - 1u != (u32)SC_PATTERN) { a = put(tx, a, " "); put_number(tx, a, ed.undo_target + 1u); }
             op1f_paint_text(c, 4, 146, tx, INK, 1);
         }
-        if (sc == (u32)SC_BAR && tg >= st.bars) op1f_paint_text(c, 4, CTX_Y, "HIDDEN BAR", FAINT, 1);
+        if (sc == (u32)SC_BAR && tg >= st.bars && !st.q) op1f_paint_text(c, 4, CTX_Y, "HIDDEN BAR", FAINT, 1);
     }
-    static const char* const EL[4] = { "SCOPE", "TARGET", "ACTION", "RUN" };
-    for (u32 k = 0; k < 4u; ++k) enc_label(c, k, EL[k]);
+    static const char* const EL[3] = { "SCOPE", "TARGET", "ACTION" };
+    for (u32 k = 0; k < 3u; ++k) enc_label(c, k, EL[k]);
     enc_value(c, 0, SCOPE_NAME[sc], INK);
     if (sc == (u32)SC_BAR) { u32 a = put(tx, 0, "BAR "); put_number(tx, a, tg + 1u); enc_value(c, 1, tx, INK); }
     else if (sc == (u32)SC_LANE) enc_value(c, 1, lane_label(tg & 7u), INK);
     else enc_value(c, 1, "ALL", INK);
     enc_value(c, 2, ACTION_NAME[act], INK);
-    enc_value(c, 3, ed.armed ? "CONFIRM" : "GO", ed.armed ? ORANGE : INK);
-    foot(c, "WHITE CLICK: BACK");
+    foot_sh(c, "ORANGE CLICK: BACK   DARK BLUE CLICK: RUN", "SHIFT: ORANGE CLICK BACK   T3 UNDO (ASKS)   T2 ARMS THE TAPE");
 }
 
 
@@ -3306,15 +3398,7 @@ static const char* fill_msg(u32 now_ms, unsigned* mc) {
     for (u32 k = 0; k < (u32)FPLAYS; ++k) if (fplay[k].on) { act = 1; asrc = fplay[k].src; }
     op1f_unmask(was);
     const char* m = 0;
-    if (st.fconfirm == (u32)FC_DISCARD) m = st.fdisc == 1u ? "DISCARD EDITS? DARK BLUE CLICK AGAIN" : st.fdisc == 2u ? "DISCARD EDITS? SHIFT+BLUE AGAIN" : st.fdisc == 3u ? "DISCARD EDITS? SHIFT+TAN AGAIN" : "UNDO ALL EDITS? SHIFT+ORANGE AGAIN";
-    else
-if (st.fconfirm == (u32)FC_REPLACE) {
-        u32 refs = arr_refs(st.fslot + 1u);
-        u32 a = put(tx, 0, "REPLACE "); tx[a] = "ABCD"[st.fslot & 3u]; tx[a + 1u] = 0; a = a + 1u;
-        if (refs) { a = put(tx, a, " (IN "); a = put_number(tx, a, refs); a = put(tx, a, refs == 1u ? " BAR)" : " BARS)"); }
-        put(tx, a, "? WHITE CLICK AGAIN"); m = tx; *mc = ORANGE;
-    }
-    else if (st.fconfirm == (u32)FC_CLEAR) { u32 a = put(tx, 0, "CLEAR "); tx[a] = "ABCD"[st.fslot & 3u]; tx[a + 1u] = 0; put(tx, a + 1u, "? SHIFT+WHITE AGAIN"); m = tx; *mc = ORANGE; }
+    if (0) {}
     else if (st.fmsg && (int)(st.fmsg_until - now_ms) > 0) {
         *mc = st.fmsg == (u32)FM_LOCKED || st.fmsg == (u32)FM_CLEARED ? INK : ORANGE;
         if (st.fmsg == (u32)FM_LOCKED) { u32 a = put(tx, 0, "LOCKED INTO "); tx[a] = "ABCD"[st.fslot & 3u]; tx[a + 1u] = 0; m = tx; }
@@ -3325,7 +3409,8 @@ if (st.fconfirm == (u32)FC_REPLACE) {
             : st.fmsg == (u32)FM_STALE ? "! A KEY OR ROLE CHANGED SINCE: NOT PLAYED" : st.fmsg == (u32)FM_NOLEN ? "NO PHRASE OF THIS LENGTH: TRY ANOTHER"
             : st.fmsg == (u32)FM_FULL ? "FULL: 32 STROKES, REMOVE ONE FIRST" : st.fmsg == (u32)FM_NOKEY ? "THIS LANE HAS NO KEY: LEARN ONE ON THE GRID"
             : st.fmsg == (u32)FM_TAKEN ? "THAT KEY ALREADY STRIKES ON THAT PULSE" : st.fmsg == (u32)FM_KEYCHG ? "THE LANE'S KEY CHANGED: GENERATE AGAIN"
-            : st.fmsg == (u32)FM_REVERTED ? "EDITS UNDONE" : st.fmsg == (u32)FM_LOADED ? "THE SLOT IS IN THE CANDIDATE: EDIT IT" : "NOTHING TO PLAY: RAISE INTENSITY";
+            : st.fmsg == (u32)FM_REVERTED ? "EDITS UNDONE" : st.fmsg == (u32)FM_LOADED ? "THE SLOT IS IN THE CANDIDATE: EDIT IT"
+            : st.fmsg == (u32)FM_BACKHINT ? "ORANGE CLICK: BACK TO FILL" : "NOTHING TO PLAY: RAISE INTENSITY";
         if (st.fmsg == (u32)FM_REVERTED || st.fmsg == (u32)FM_LOADED) *mc = INK;
     }
     else if (act) { m = asrc ? "AUDITIONING THE SLOT" : "AUDITIONING THE CANDIDATE"; *mc = TAPE_COL; }
@@ -3335,9 +3420,8 @@ if (st.fconfirm == (u32)FC_REPLACE) {
     else {
         u32 a = put(tx, 0, "CANDIDATE "); a = put_number(tx, a, fill_cand.id);
         u32 old = fill_cand.preset != st.fpreset || fill_cand.inten != st.fint || fill_cand.dur != st.fdur;
-        put(tx, a, old ? ": OLD SETTINGS" : ": TAN CLICK AUDITIONS"); m = tx; *mc = old ? FAINT : INK;
+        put(tx, a, old ? ": OLD SETTINGS" : st.fev ? ": DARK BLUE CLICK AUDITIONS"  : ": TAN CLICK AUDITIONS"); m = tx; *mc = old ? FAINT : INK;
     }
-    if (m && st.fconfirm == (u32)FC_DISCARD) *mc = ORANGE;
     return m;
 }
 static void paint_fill(void* c, u32 now_ms) {
@@ -3375,7 +3459,7 @@ static void paint_fill(void* c, u32 now_ms) {
     { u32 a = put_number(tx, 0, st.fint); put(tx, a, "%"); enc_value(c, 1, tx, st.fint ? INK : FAINT); }
     { char sl[2] = { (char)('A' + (st.fslot & 3u)), 0 }; enc_value(c, 2, sl, fill_slot[st.fslot & 3u].on ? INK : FAINT); }
     enc_value(c, 3, FDUR_NAME[st.fdur & 3u], INK);
-    foot(c, "ORANGE CLICK: BACK  SHIFT+ORANGE: ARRANGE  SHIFT+BLUE: ROLES");
+    foot_sh(c, "ORANGE BACK  DK BLUE GENERATE  TAN AUDITION  WHITE LOCK", "SHIFT: DK BLUE ROLES  TAN SLOT  WHITE FILL EDIT  ORANGE ARRANGE");
 }
 
 // The ARRANGE page (v1.1, phase 3.2): the bars as rows of eight cells (a letter for a fill, ~ when its musical context changed, ! when
@@ -3440,7 +3524,7 @@ static void paint_arrange(void* c, u32 now_ms) {
     { u32 a = put_number(tx, 0, st.asel + 1u); (void)a; enc_value(c, 0, tx, INK); }
     { char l2[2] = { st.aslot[st.asel] ? (char)('A' + st.aslot[st.asel] - 1u) : '-', 0 }; enc_value(c, 1, l2, st.aslot[st.asel] ? INK : FAINT); }
     { u32 a = put_number(tx, 0, len); put(tx, a, len == 1u ? " BAR" : " BARS"); enc_value(c, 3, tx, INK); }
-    foot(c, "TAN CLICK: NO FILL  WHITE CLICK: ON/OFF  ORANGE CLICK: BACK");
+    foot_sh(c, "ORANGE CLICK: BACK  TAN CLICK: NO FILL  WHITE CLICK: ON/OFF", SH_NONE);
 }
 
 // The ROLES page (v1.1, phase 3.3): the eight lanes in two rows of four, each with its number, its role and its key (the selected lane
@@ -3482,7 +3566,7 @@ static void paint_roles(void* c, u32 now_ms) {
     enc_label(c, 0, "LANE"); enc_label(c, 1, "ROLE");
     { u32 a = put_number(tx, 0, (st.rsel & 7u) + 1u); (void)a; enc_value(c, 0, tx, INK); }
     enc_value(c, 1, ROLE_SHORT[role_of(st.rsel & 7u)], INK);
-    foot(c, "ORANGE CLICK: BACK TO FILL");
+    foot_sh(c, "ORANGE CLICK: BACK TO FILL", SH_NONE);
 }
 
 
@@ -3533,7 +3617,7 @@ static void paint_fedit(void* c, u32 now_ms) {
     }
     unsigned mc = DIM;
     const char* m = fill_msg(now_ms, &mc);
-    if (!r->on) { m = "SHIFT+BLUE: NEW EMPTY FILL   SHIFT+TAN: LOAD THE SLOT"; mc = DIM; }
+    if (!r->on) { m = "SHIFT+DK BLUE: NEW EMPTY FILL   SHIFT+TAN: LOAD THE SLOT"; mc = DIM; }
     if (m) op1f_paint_text(c, 4, 142, m, mc, 1);
     { u32 a = put(tx, 0, "SLOT "); tx[a++] = (char)('A' + (st.fslot & 3u)); tx[a] = 0; a = put(tx, a, fill_slot[st.fslot & 3u].on ? " (FULL)" : " (EMPTY)"); op1f_paint_text(c, 4, 156, tx, FAINT, 1); }
     static const char* const EL[4] = { "LANE", "POSITION", "TIMING", "VELOCITY" };
@@ -3543,7 +3627,7 @@ static void paint_fedit(void* c, u32 now_ms) {
         u32 a = 0; put_pos(tx, &a, sel >= 0 ? r->s[sel].t : (int)st.ecur); enc_value(c, 1, tx, sel >= 0 ? INK : DIM);
         if (sel >= 0) { put_number(tx, 0, r->s[sel].vel); enc_value(c, 3, tx, INK); enc_value(c, 2, "PULSE", DIM); }
     }
-    foot(c, "TAN: ADD/REMOVE  BLUE: AUDITION  WHITE: LOCK  ORANGE: BACK");
+    foot_sh(c, "ORANGE BACK  DK BLUE AUDITION  TAN ADD/REMOVE  WHITE LOCK", "SHIFT: DK BLUE NEW  TAN LOAD  ORANGE CLEAR  T3 UNDO ALL");
 }
 
 // ---------------------------------------------------------------- the HELP sheet (phase 8.0)
@@ -3560,41 +3644,41 @@ static const HelpPage HELP_GRID[5] = {
     { "GRID: KNOB CLICKS", 8, { {1,0,"LEARN, THEN PRESS A DRUM KEY"}, {1,1,"SHIFT: MUTE THE LANE"}, {2,0,"STEP ON OR OFF"}, {2,1,"SHIFT: SOLO THE LANE"},
         {3,0,"EDIT PAGE"}, {3,1,"SHIFT: GROOVE PAGE"}, {4,0,"FILL PAGE"}, {4,1,"SHIFT: STEP FX PAGE"} } },
     { "GRID: KEYS AND TRANSPORT", 8, { {0,0,"KEYS 1-16: STEP ON OR OFF, SILENT"}, {0,2,"LEARNING: THE KEY YOU PRESS IS KEPT"}, {0,0,"T2  PLAY, OR RESTART AT BAR 1"}, {0,0,"T3  STOP"},
-        {0,1,"SHIFT T2  ARM THE TAPE START"}, {0,2,"OCTAVE KEYS: LOCKED ON THIS PAGE"}, {0,2,"HOLD HELP ON ANY PAGE"}, {0,2,"THE SHEET CHANGES NOTHING"} } },
+        {0,1,"SHIFT T2  ARM THE TAPE START"}, {0,1,"SHIFT T3  UNDO (ASKS FIRST)"}, {0,2,"OCTAVE KEYS: LOCKED ON THIS PAGE"}, {0,2,"MENUS: DARK BLUE OK, ORANGE BACK"} } },
     { "GRID: READING THE SCREEN", 8, { {0,0,"ORANGE FRAME: SELECTED STEP"}, {0,0,"LIGHT STRIP: THE PLAYHEAD"}, {0,0,"STEP HEIGHT: ITS VELOCITY"}, {0,0,"ORANGE TOP LINE: BELOW 100%"},
         {0,0,"M, S: LANE MUTED, SOLO"}, {0,0,"DIM LANE: NOT SOUNDING NOW"}, {0,0,"TOP BOXES: BARS, ORANGE EDITED"}, {0,0,"WHITE MARK UNDER: BAR PLAYING"} } },
     { "TAPE AND SAVING", 8, { {0,2,"SAVED FOR EACH TAPE, AUTOMATICALLY"}, {0,2,"NO SAVE KEY: EVERY CHANGE IS KEPT"}, {0,2,"A NEW TAPE STARTS EMPTY"}, {0,2,"UNSAVED: A CHANGE NOT KEPT YET"},
-        {0,2,"SAVE ERROR OR OFF: NOT SAVING"}, {0,1,"SHIFT T2, THEN HOLD REC + PLAY"}, {0,2,"STOP THE TAPE TO END; T3 CANCELS"}, {0,1,"ID LOCK: SHIFT TAN CLICK TWICE"} } },
+        {0,2,"SAVE ERROR OR OFF: NOT SAVING"}, {0,1,"SHIFT T2, THEN HOLD REC + PLAY"}, {0,2,"STOP THE TAPE TO END; T3 CANCELS"}, {0,1,"ID LOCK: SHIFT TAN, DARK BLUE OK"} } },
 };
 static const HelpPage HELP_GROOVE[2] = {
     { "GROOVE: KNOBS", 8, { {1,0,"PRESET 1 TO 7, 1 IS OFF"}, {2,0,"INTENSITY 0 TO 100%"}, {3,0,"HUMAN TIMING 0 TO 100%"}, {4,0,"HUMAN VELOCITY 0 TO 100%"},
-        {4,0,"CLICK: FIXED OR LIVE"}, {3,1,"SHIFT + CLICK: BACK TO GRID"}, {0,2,"KEYS PLAY THE DRUM"}, {0,2,"T2, T3: PLAY, STOP"} } },
+        {3,0,"CLICK: FIXED OR LIVE"}, {4,0,"CLICK: BACK TO THE GRID"}, {0,2,"KEYS PLAY THE DRUM"}, {0,2,"T2, T3: PLAY, STOP"} } },
     { "GROOVE: WHAT IT DOES", 8, { {0,2,"THE PATTERN IS NEVER CHANGED"}, {0,2,"INTENSITY: HOW FAR A PRESET MOVES"}, {0,2,"SWING: THE LARGER OF LANE, PRESET"}, {0,2,"HUMAN TIMING: UP TO 6 PULSES"},
         {0,2,"HUMAN VELOCITY: UP TO 15%"}, {0,0,"FIXED: THE SAME EVERY LOOP"}, {0,0,"LIVE: NEW EVERY LOOP"}, {0,2,"MAP: ORANGE LATE, BLUE EARLY"} } },
 };
 static const HelpPage HELP_FX[2] = {
     { "STEP FX: KNOBS", 8, { {1,0,"LANE 1 TO 8"}, {2,0,"STEP 1 TO 16"}, {2,1,"SHIFT: THE BAR YOU EDIT"}, {3,0,"PROBABILITY, 5% A DETENT"},
-        {4,0,"NOT USED"}, {4,1,"SHIFT + CLICK: BACK TO GRID"}, {0,2,"KEYS PLAY THE DRUM"}, {0,2,"T2, T3: PLAY, STOP"} } },
+        {4,0,"TURN: NOT USED"}, {4,0,"CLICK: BACK TO THE GRID"}, {0,2,"KEYS PLAY THE DRUM"}, {0,2,"T2, T3: PLAY, STOP"} } },
     { "STEP FX: PROBABILITY", 8, { {0,0,"100%: THE STEP ALWAYS PLAYS"}, {0,0,"0%: THE STEP NEVER PLAYS"}, {0,0,"EACH PASS DRAWS AGAIN"}, {0,2,"THE STEP ITSELF IS NOT CHANGED"},
         {0,2,"ONLY A STEP THAT IS ON HAS ONE"}, {0,2,"ORANGE LINE ON GRID: BELOW 100%"}, {0,2,"SAVED WITH THE TAPE"}, {0,2,"A STEP TURNED OFF LOSES IT"} } },
 };
 static const HelpPage HELP_EDIT[2] = {
-    { "EDIT: KNOBS", 8, { {1,0,"SCOPE: BAR, LANE OR PATTERN"}, {2,0,"TARGET: WHICH BAR OR LANE"}, {3,0,"ACTION: COPY PASTE CLEAR UNDO"}, {4,0,"CLICK: RUN THE ACTION"},
-        {3,0,"CLICK: BACK TO THE GRID"}, {0,2,"STEPS ONLY: KEYS, MIX, LENGTH STAY"}, {0,2,"KEYS PLAY THE DRUM"}, {0,2,"T2, T3: PLAY, STOP"} } },
-    { "EDIT: CLIPBOARD AND UNDO", 8, { {0,0,"COPY: AT ONCE, CHANGES NOTHING"}, {0,0,"PASTE, CLEAR, UNDO ASK FIRST"}, {4,0,"CLICK AGAIN: CONFIRM"}, {0,0,"ANY TURN OR WHITE CLICK: CANCEL"},
-        {0,2,"PASTE NEEDS THE SAME SCOPE"}, {0,2,"UNDO: THE LAST PASTE OR CLEAR"}, {0,2,"KEPT IN MEMORY ONLY"}, {0,2,"A TAPE CHANGE CLEARS THEM"} } },
+    { "EDIT: KNOBS", 8, { {1,0,"SCOPE: BAR, LANE OR PATTERN"}, {2,0,"TARGET: WHICH BAR OR LANE"}, {3,0,"ACTION: COPY PASTE CLEAR UNDO"}, {1,0,"CLICK: RUN THE ACTION"},
+        {4,0,"CLICK: BACK TO THE GRID"}, {0,2,"STEPS ONLY: KEYS, MIX, LENGTH STAY"}, {0,2,"KEYS PLAY THE DRUM"}, {0,2,"T2, T3: PLAY, STOP"} } },
+    { "EDIT: CLIPBOARD AND UNDO", 8, { {0,0,"COPY: AT ONCE, CHANGES NOTHING"}, {0,0,"PASTE, CLEAR, UNDO ASK FIRST"}, {1,0,"CLICK: OK"}, {4,0,"CLICK OR ANY TURN: CANCEL"},
+        {0,2,"A QUESTION LAPSES AFTER 2 S"}, {0,1,"SHIFT T3: UNDO LAST PASTE/CLEAR"}, {0,2,"PASTE NEEDS THE SAME SCOPE"}, {0,2,"MEMORY ONLY: TAPE CHANGE CLEARS"} } },
 };
 static const HelpPage HELP_FILL[2] = {
     { "FILL: KNOBS", 8, { {1,0,"PRESET: PICKUP TO DROP"}, {2,0,"INTENSITY 0 TO 100%"}, {3,0,"SLOT A TO D"}, {4,0,"LENGTH: HALF A BEAT TO A BAR"},
-        {0,2,"THEY SET THE NEXT CANDIDATE ONLY"}, {0,2,"A LOCKED SLOT NEVER CHANGES"}, {4,0,"CLICK: BACK TO THE GRID"}, {0,2,"KEYS PLAY THE DRUM"} } },
-    { "FILL: CLICKS", 8, { {1,0,"CLICK: GENERATE A CANDIDATE"}, {2,0,"CLICK: AUDITION IT (THE SAME)"}, {3,0,"CLICK: LOCK IT INTO THE SLOT"}, {2,1,"SHIFT: AUDITION THE SLOT"},
-        {3,1,"SHIFT: FILL EDIT"}, {0,2,"FULL SLOT: CLICK TWICE"}, {0,2,"REPLACES THE BEAT AT BAR END"}, {0,2,"NO AUDITION WHILE TAPE RUNS"} } },
+        {4,0,"CLICK: BACK TO THE GRID"}, {0,2,"KNOBS SET THE NEXT CANDIDATE"}, {0,2,"A FILL REPLACES THE BEAT"}, {0,2,"NO AUDITION WHILE TAPE RUNS"} } },
+    { "FILL: CLICKS", 8, { {1,0,"CLICK: GENERATE A CANDIDATE"}, {2,0,"CLICK: AUDITION IT (THE SAME)"}, {3,0,"CLICK: LOCK IT INTO THE SLOT"}, {1,1,"SHIFT: THE ROLES PAGE"},
+        {2,1,"SHIFT: AUDITION THE SLOT"}, {3,1,"SHIFT: FILL EDIT"}, {4,1,"SHIFT: THE ARRANGE PAGE"}, {0,2,"FULL SLOT: ASKS, DARK BLUE OK"} } },
 };
 static const HelpPage HELP_ARR[2] = {
     { "ARRANGE: KNOBS", 8, { {1,0,"BAR 1 TO 16"}, {2,0,"ITS FILL: NONE OR A TO D"}, {4,0,"LENGTH: 1, 2, 4, 8 OR 16 BARS"}, {2,0,"CLICK: THE BAR GETS NO FILL"},
         {3,0,"CLICK: ARRANGEMENT ON OR OFF"}, {4,0,"CLICK: BACK TO FILL"}, {0,2,"SHORTER KEEPS THE OTHER BARS"}, {0,2,"T2 PREVIEWS FROM BAR 1"} } },
     { "ARRANGE: RECORDING", 8, { {0,1,"SHIFT T2, THEN HOLD REC + PLAY"}, {0,0,"THE TAPE GETS WHAT T2 PLAYED"}, {0,0,"ALWAYS FROM BAR 1"}, {0,2,"~: GROOVE OR BAR CHANGED, PLAYS"},
-        {0,2,"!: KEYS CHANGED, CANNOT PLAY"}, {0,2,"! BARS: NO T2, NO ARMING"}, {0,2,"ARMED: NO CHANGES TO FILLS"}, {0,2,"OFF: THE PATTERN ALONE"} } },
+        {0,2,"!: KEY OR ROLE CHANGED: CANNOT"}, {0,2,"! BARS: NO T2, NO ARMING"}, {0,2,"ARMED: NO CHANGES TO FILLS"}, {0,2,"OFF: THE PATTERN ALONE"} } },
 };
 static const HelpPage HELP_ROLES[2] = {
     { "ROLES: KNOBS", 8, { {1,0,"LANE 1 TO 8"}, {2,0,"ITS ROLE: KICK TO NONE"}, {4,0,"CLICK: BACK TO FILL"}, {1,1,"SHIFT + CLICK ON FILL: HERE"},
@@ -3604,9 +3688,9 @@ static const HelpPage HELP_ROLES[2] = {
 };
 static const HelpPage HELP_FEDIT[2] = {
     { "FILL EDIT: KNOBS", 8, { {1,0,"LANE 1 TO 8"}, {2,0,"POSITION OR STROKE"}, {3,0,"TIMING, A PULSE A DETENT"}, {3,1,"SHIFT: A 32ND A DETENT"},
-        {4,0,"VELOCITY 1 TO 127"}, {4,1,"SHIFT: 10 A DETENT"}, {2,0,"CLICK: ADD OR REMOVE"}, {0,2,"EACH STROKE IS ITS OWN"} } },
-    { "FILL EDIT: CLICKS", 8, { {1,0,"CLICK: AUDITION THE EDIT"}, {3,0,"CLICK: LOCK INTO THE SLOT"}, {4,0,"CLICK: BACK TO FILL"}, {1,1,"SHIFT: A NEW EMPTY FILL"},
-        {2,1,"SHIFT: LOAD THE SLOT"}, {3,1,"SHIFT: CLEAR THE SLOT"}, {4,1,"SHIFT: UNDO ALL EDITS"}, {0,2,"A SLOT CHANGES ONLY BY LOCK"} } },
+        {4,0,"VELOCITY 1 TO 127"}, {4,1,"SHIFT: 10 A DETENT"}, {2,0,"CLICK: ADD OR REMOVE"}, {4,0,"CLICK: BACK TO FILL"} } },
+    { "FILL EDIT: CLICKS", 8, { {1,0,"CLICK: AUDITION THE EDIT"}, {3,0,"CLICK: LOCK INTO THE SLOT"}, {0,2,"EACH STROKE IS ITS OWN"}, {1,1,"SHIFT: A NEW EMPTY FILL"},
+        {2,1,"SHIFT: LOAD THE SLOT"}, {4,1,"SHIFT: CLEAR THE SLOT (ASKS)"}, {0,1,"SHIFT T3: UNDO ALL EDITS (ASKS)"}, {0,2,"A SLOT CHANGES ONLY BY LOCK"} } },
 };
 enum { HELP_COLS = 37 };
 
@@ -3652,6 +3736,11 @@ static void legend_pair(void* c, int* x, const char* key, const char* word) {
     *x += text_w(word, 1) + 16;
 }
 static void paint_legend(void* c, u32 armed, u32 session) {
+    if (st.q) return;                                            // a question has the strip
+    if (st.shift) {                                              // Shift held (pack 28): what Shift does on the grid
+        op1f_paint_text(c, 4, LEG_Y, "SHIFT: DK BLUE MUTE  TAN SOLO  WHITE GROOVE  ORANGE FX  T2 ARM  T3 UNDO", HELP_SHIFT, 1);
+        return;
+    }
     int x = 4;
     if (session) {                                               // the tape started the pattern: the tape ends it
         op1f_paint_text(c, x, LEG_Y, "STOP THE TAPE TO END", TAPE_COL, 1);
@@ -3669,7 +3758,48 @@ static void paint_legend(void* c, u32 armed, u32 session) {
     op1f_paint_text(c, 476 - text_w("HOLD HELP", 1), LEG_Y, "HOLD HELP", FAINT, 1);
 }
 
-static void paint(void* c, u32 now_ms) {
+// A question (pack 28): its line, and its two buttons in place of the page's labels (OK is dim during the guard).
+static void q_text(char* tx) {
+    u32 a = 0;
+    if (st.q == (u32)Q_EDIT) {
+        if (st.q_arg == (u32)A_UNDO) {
+            u32 us = ed.undo_scope ? ed.undo_scope - 1u : 0u;
+            a = put(tx, a, ed.undo_kind == (u32)A_PASTE ? "UNDO THE PASTE INTO " : "UNDO THE CLEAR OF ");
+            a = put(tx, a, SCOPE_NAME[us]);
+            if (us != (u32)SC_PATTERN) { a = put(tx, a, " "); a = put_number(tx, a, ed.undo_target + 1u); }
+        } else {
+            a = put(tx, a, st.q_arg == (u32)A_PASTE ? "PASTE THE CLIPBOARD INTO " : "CLEAR ");
+            a = put(tx, a, SCOPE_NAME[ed.scope]);
+            if (ed.scope != (u32)SC_PATTERN) { a = put(tx, a, " "); a = put_number(tx, a, ed.target + 1u); }
+        }
+    } else if (st.q == (u32)Q_REPLACE || st.q == (u32)Q_CLEAR) {
+        a = put(tx, a, st.q == (u32)Q_REPLACE ? "REPLACE SLOT " : "CLEAR SLOT ");
+        tx[a] = "ABCD"[st.fslot & 3u]; tx[a + 1u] = 0; a = a + 1u;
+        u32 refs = st.q == (u32)Q_REPLACE ? arr_refs(st.fslot + 1u) : 0u;
+        if (refs) { a = put(tx, a, " (IN "); a = put_number(tx, a, refs); a = put(tx, a, refs == 1u ? " BAR)" : " BARS)"); }
+    } else {
+        u32 k = st.q_arg;
+        a = put(tx, a, k == (u32)FE_GEN ? "DISCARD YOUR EDITS AND GENERATE" : k == (u32)FE_NEW ? "DISCARD YOUR EDITS FOR A NEW EMPTY FILL"
+                     : k == (u32)FE_LOAD ? "DISCARD YOUR EDITS AND LOAD THE SLOT" : "UNDO ALL EDITS");
+    }
+    put(tx, a, "?");
+}
+static void paint_ask(void* c, u32 now_ms) {
+    if (!st.q) return;
+    q_text(st.text);
+    op1f_paint_text(c, 4, CTX_Y, st.text, ORANGE, 1);
+    q_painting = 1;
+    enc_label(c, 0, "DARK BLUE CLICK");
+    enc_value(c, 0, "OK", (int)(now_ms - st.q_guard) >= 0 ? INK : FAINT);
+    enc_label(c, 3, "ORANGE CLICK");
+    enc_value(c, 3, "CANCEL", INK);
+    foot(c, "DARK BLUE CLICK: OK   ORANGE CLICK: CANCEL   ANY TURN: CANCEL");
+    q_painting = 0;
+}
+
+static void paint_page(void* c, u32 now_ms);
+static void paint(void* c, u32 now_ms) { paint_page(c, now_ms); if (tp.st == (u32)TS_READY) paint_ask(c, now_ms); }
+static void paint_page(void* c, u32 now_ms) {
     char* tx = st.text;
     u32 tr = transport, pos = loop_pos, pb = play_bar, lw = learn_wait;
     u32 here = (tr == (u32)TR_PLAY && pb == st.ebar) ? 1u : 0u;   // the bar playing is the bar shown: the playhead shows
@@ -3704,6 +3834,7 @@ static void paint(void* c, u32 now_ms) {
             if (w == (u32)EM_EMPTY) put(tx, a, "CLIPBOARD IS EMPTY");
             else if (w == (u32)EM_WRONG) put(tx, a, "SCOPE DOES NOT MATCH THE CLIPBOARD");
             else if (w == (u32)EM_NOUNDO) put(tx, a, "NOTHING TO UNDO");
+            else if (w == (u32)EM_NOHERE) put(tx, a, "NO UNDO ON THIS PAGE");
             else {
                 a = put(tx, a, w == (u32)EM_COPIED ? "COPIED " : w == (u32)EM_PASTED ? "PASTED INTO " : w == (u32)EM_CLEARED ? "CLEARED " : "UNDONE: ");
                 a = put(tx, a, SCOPE_NAME[sc < (u32)SCOPES ? sc : 0u]);
@@ -3779,9 +3910,11 @@ static void paint(void* c, u32 now_ms) {
     // under the grid: what the selected lane needs (a key), and the groove while it is on
     const Lane* ln = &lanes[st.lane];
     const Step* sp = &ln->steps[st.ebar * (u32)STEPS + st.step];
-    if (!ln->key1) op1f_paint_text(c, 4, CTX_Y, "NO KEY: DARK BLUE CLICK, THEN PRESS A DRUM KEY", ORANGE, 1);
+    if (st.q) {}                                                  // a question has the rows below the grid
+    else if (lw) op1f_paint_text(c, 4, CTX_Y, "LEARNING: PRESS A DRUM KEY   DARK BLUE CLICK: CANCEL", ORANGE, 1);
+    else if (!ln->key1) op1f_paint_text(c, 4, CTX_Y, "NO KEY: DARK BLUE CLICK, THEN PRESS A DRUM KEY", ORANGE, 1);
     else { u32 a = put(tx, 0, "KEY "); put_number(tx, a, ln->key1); op1f_paint_text(c, 4, CTX_Y, tx, FAINT, 1); }
-    if (st.gpreset || st.htime || st.hvel) {
+    if (!lw && !st.q && (st.gpreset || st.htime || st.hvel)) {
         u32 a = put(tx, 0, "GROOVE ");
         if (st.gpreset) { a = put(tx, a, G_NAME[st.gpreset < (u32)G_PRESETS ? st.gpreset : 0u]); a = put(tx, a, " "); a = put_number(tx, a, st.gint); a = put(tx, a, "%"); }
         else a = put(tx, a, "OFF");
@@ -3793,7 +3926,8 @@ static void paint(void* c, u32 now_ms) {
     for (u32 k = 0; k < 4u; ++k) enc_label(c, k, LABEL[k]);
     enc_value(c, 0, lane_label(st.lane), INK);
     { put_number(tx, 0, st.step + 1u); enc_value(c, 1, tx, INK); }
-    if (sp->on && sp->cut) { u32 a = put_number(tx, 0, 100u - 5u * (u32)sp->cut); put(tx, a, "%"); op1f_paint_text(c, 4 + 120 + 30, VAL_Y + 7, tx, ORANGE, 1); }
+    if (st.q) {}
+    else if (sp->on && sp->cut) { u32 a = put_number(tx, 0, 100u - 5u * (u32)sp->cut); put(tx, a, "%"); op1f_paint_text(c, 4 + 120 + 30, VAL_Y + 7, tx, ORANGE, 1); }
     else if (!sp->on) op1f_paint_text(c, 4 + 120 + 30, VAL_Y + 7, "OFF", FAINT, 1);
     if (st.bars > 1u) { u32 a = put(tx, 0, "BAR "); a = put_number(tx, a, st.ebar + 1u); a = put(tx, a, "/"); put_number(tx, a, st.bars); enc_tag(c, 1, 44, tx); }
     if (sp->on) { put_signed(tx, 0, sp->micro); enc_value(c, 2, tx, INK); } else enc_value(c, 2, "--", FAINT);
@@ -3814,7 +3948,9 @@ extern "C" void pocket_frame(const Op1fFrame* now) {
     tape_step(now);                                              // the tape's id, its pattern: before anything of the page acts
     u32 on_page = now->page == &op1f_card_pocket ? 1u : 0u;
     if (!on_page && learn_wait) { u32 was = op1f_mask(); learn_wait = 0; op1f_unmask(was); }   // learning ends with the page
-    if (tp.st == (u32)TS_READY) { take_requests(now->ms); take_turns(now->ms); take_groove(now->ms); take_fx(now->ms); take_edit(now->ms); take_fill(now->ms); take_arrange(now->ms); take_roles(now->ms); take_fedit(now->ms); }
+    if (!on_page) shift_key = 0;
+    st.shift = (now->shift || shift_key) ? 1u : 0u;              // the footers: the frame's Shift flag, or the Shift key as the input saw it
+    if (tp.st == (u32)TS_READY) { take_ask(now->ms); take_requests(now->ms); take_turns(now->ms); take_groove(now->ms); take_fx(now->ms); take_edit(now->ms); take_fill(now->ms); take_arrange(now->ms); take_roles(now->ms); take_fedit(now->ms); take_undo(now->ms); }
     if (live_on() && transport != (u32)TR_PLAY) { u32 was = op1f_mask(); Sched* lv = live_sched; op1f_unmask(was); if (lv && lv->cycle) st.dirty = 1; }   // LIVE, stopped: cycle 0 again
     prob_seed = st.hseed;                                        // before the schedule it belongs to is published
     if (st.dirty) publish();

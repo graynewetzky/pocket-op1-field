@@ -1,7 +1,7 @@
-# POCKET v1.1.0: known limitations
+# POCKET v1.1.1: known limitations
 
 ## Not individually verified for v1.1.0
-v1.1.0 was approved for release by the author after hardware rounds on one unit; in several rounds the author gave a general approval without marking every check. These are not passed and not failed:
+v1.1.0 and v1.1.1 were approved for release by the author after hardware rounds on one unit; in several rounds the author gave a general approval without marking every check. These are not passed and not failed:
 - the fill arrangement round: 12 checks unmarked;
 - the lane roles round: 17 checks untested;
 - the per-tape persistence round: workflows not reported one by one (persistence approved after extended use);
@@ -39,7 +39,7 @@ An intermittent loss of audio while the tape ran was observed on the test unit d
 - **Fills, roles and arrangements are lost on a downgrade** to v1.0.0 (patterns are kept); see INSTALLATION.md.
 - The EDIT page copies between like scopes only (a BAR can be pasted into a BAR, a LANE into a LANE, the PATTERN into the PATTERN).
 - A tape whose pattern uses a probability, a LIVE humanization or a groove is not readable by older POCKET builds (they skip it and restore the tape's older save). Newer builds read every older file.
-- The tape's identity rules: if a tape's id cannot be told safely, the page locks (ID LOCK) and writes nothing until you split it (Shift + tan click twice). A tape that holds no id waits ("WAITING FOR THE TAPE") until a tape is loaded from the tape list.
+- The tape's identity rules: if a tape's id cannot be told safely, the page locks (ID LOCK) and writes nothing until you split it (Shift + tan click, then a dark blue click). A tape that holds no id waits ("WAITING FOR THE TAPE") until a tape is loaded from the tape list.
 - The header says TAPE while the tape runs the pattern; POCKET cannot tell recording from plain tape playback.
 - Only the tape recording of the pattern is synchronised: POCKET follows the unit's own clock or the tape; an external MIDI clock was not tested.
 

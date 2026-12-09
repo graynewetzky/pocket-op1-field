@@ -21,4 +21,8 @@ On the author's decision (2026-12-06) v1.0.0 is released without these checks; t
 - Power loss during a save.
 
 ## Host tests
-22,303,531 checks pass on a computer for v1.1.0 (`tests/run.sh`; 21,215,316 for v1.0.0). They cover the logic only.
+22,304,740 checks pass on a computer for v1.1.1 (22,303,531 for v1.1.0, 21,215,316 for v1.0.0; `tests/run.sh`). They cover the logic only.
+
+## v1.1.1 round (author-reported)
+
+Pack 29 (control consistency) was tested on one unit by the author in two rounds (pack 28, then pack 29): orange-click back on every page, white never leaving a page, the dark blue OK / orange cancel questions, Shift + T3 undo, the Shift footers and Help. The author approved pack 29 for release.

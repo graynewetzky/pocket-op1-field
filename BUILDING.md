@@ -18,4 +18,4 @@ Nothing here is needed to use POCKET: install `dist/pocket.pack` (INSTALLATION.m
    ```
 `src/pocket_card.s` is generated from `src/recipe.json` by `pack_build.py card`; `scripts/build.sh` regenerates it. `src/pocket_fills.h` is generated from `src/fills/templates.txt` by `python3 -I src/fills/make_fills.py`. The host tests compile the real source on a computer with the base's calls stubbed. They prove logic, not behaviour on a unit.
 
-Expected: `pocket.pack` 131,028 bytes, SHA-256 `b1cc6879ae6c3ea5b5037d75d5cb5f92a33622f861494cfb890cde91a00ae78f`; 22,303,531 host checks, all passed.
+Expected: `pocket.pack` 135,272 bytes, SHA-256 `590910e6a09a1e5b134eb532f411c3e2c2028fe93c41e0d1c0b307f3155d4aeb`; 22,304,740 host checks, all passed.

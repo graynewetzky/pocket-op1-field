@@ -1,5 +1,15 @@
 # POCKET release notes
 
+## v1.1.1 (pack 29)
+
+A controls release. Sound, timing, groove, fills, tape sync and saved data are unchanged (v1.1.0 patterns and files load as they were).
+
+- **One way back:** an orange click leaves every secondary page (GROOVE, STEP FX, EDIT and FILL to the grid; FILL EDIT, ARRANGE and ROLES to FILL), and every footer names it first. The conflicting white-click exits are gone: white never leaves a page. GROOVE's FIXED/LIVE is now the white click and EDIT's RUN the dark blue click.
+- **One way to answer:** every question (PASTE, CLEAR and UNDO, replacing or clearing a slot, discarding edits, the ID LOCK split) is answered the same way: dark blue click is OK, orange click or any knob turn cancels (the turn changes nothing), and it lapses after 2 seconds. Repeating the gesture that asked never confirms, and a question asked by a dark blue click ignores dark blue for its first half second. Safer destructive operations.
+- **Undo:** Shift + T3 undoes everywhere POCKET has an undo (the last paste or clear; in FILL EDIT every edit), asking first. In FILL EDIT, CLEAR the slot moved to Shift + orange; Shift + white there only shows how to go back.
+- **On screen:** holding Shift shows the page's Shift jobs in the footer, a question replaces the page's labels, and Help and labels were corrected (for example FILL lists ROLES and ARRANGE; FILL EDIT says DARK BLUE CLICK AUDITIONS).
+- **Compatibility:** no file format changed. Downgrading to v1.1.0 or v1.0.0 follows INSTALLATION.md.
+
 ## v1.1.0 (pack 27)
 
 **Risk disclosure:** some hardware checks were not individually verified (see KNOWN_LIMITATIONS.md). Back up your tapes and your `pocket` folder before installing. See the warning in README.md.
